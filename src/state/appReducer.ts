@@ -1,3 +1,4 @@
+import { evaluationReadiness } from '../utils/evaluationReadiness'
 import { DEFAULT_GRADE_DISTRIBUTION, IMPORTANCE_OPTIONS } from '../types'
 import type {
   MemberTableConfig,
@@ -182,6 +183,7 @@ export function syncAutoDistribution(
   let result = contributions
   for (const task of tasks) {
     const taskContributions = result.filter((c) => c.taskId === task.id)
+    if (taskContributions.length === 0) continue
     const isFullyAuto = taskContributions.every((c) => c.isAutoDistributed)
     if (!isFullyAuto && !forceTaskIds?.has(task.id)) continue
 
@@ -213,7 +215,7 @@ function withEvalSync(s: AppState): AppState {
   return { ...r, contributions: syncAutoDistribution(r.tasks, r.members, r.contributions, r.peerReviews) }
 }
 
-export function appReducer(state: AppState, action: AppAction): AppState {
+function reduceApp(state: AppState, action: AppAction): AppState {
   switch (action.type) {
     case 'LOAD_STATE':
       // 예전에 내보낸 평가과제도 여기서 한 번 L3 · 묶음에 맞춘다(같은 묶음을 따로 내보낸 과제는 합쳐짐)
@@ -376,7 +378,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
             memberId: m.id,
             contributionPercent: ids.includes(m.id) ? shares[ids.indexOf(m.id)] : 0,
             personalPerformanceGrade: null,
-            isAutoDistributed: ids.length === 0,
+            isAutoDistributed: false,
           })),
         ]
       })
@@ -499,15 +501,38 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     }
 
     case 'SET_EVALUATION_STATUS':
+      if (!state.members.some((m) => m.id === action.payload.memberId && m.active)) return state
+      if (action.payload.status !== 'evaluating' && evaluationReadiness(state).length) return state
       return { ...state, evaluationStatus: { ...state.evaluationStatus, [action.payload.memberId]: action.payload.status } }
 
     case 'SET_ALL_EVALUATION_STATUS': {
+      if (action.payload.status !== 'evaluating' && evaluationReadiness(state).length) return state
       const next = { ...state.evaluationStatus }
-      for (const id of action.payload.memberIds) next[id] = action.payload.status
+      for (const id of action.payload.memberIds) if (state.members.some((m) => m.id === id && m.active)) next[id] = action.payload.status
       return { ...state, evaluationStatus: next }
     }
 
     default:
       return state
   }
+}
+
+// 확정된 결과는 입력 변경으로 조용히 재계산하지 않는다.
+// 기록·일정·표 보기 설정은 결과 계산과 독립적으로 편집할 수 있다.
+export const EVALUATION_INPUT_ACTIONS = new Set<AppAction['type']>([
+  'SET_WORK_BOARD', 'SYNC_CONTRIBUTIONS_TO_ASSIGNEES',
+  'SET_RANK_REVIEWS', 'DELETE_RANK_REVIEWS', 'SET_TASK_PEER_REVIEWS', 'SET_TASK_PEER_METHOD',
+  'ADD_TASKS_FROM_WORK', 'ADD_TASK', 'UPDATE_TASK', 'MERGE_TASKS', 'SPLIT_TASK', 'DELETE_TASK', 'IMPORT_TASKS',
+  'ADD_MEMBER', 'UPDATE_MEMBER', 'DELETE_MEMBER', 'IMPORT_MEMBERS',
+  'SET_CONTRIBUTION_PERCENT', 'SET_CONTRIBUTION_GRADE', 'SET_CONTRIBUTION_NOTE', 'SET_CRITERIA',
+  'IMPORT_PEER_REVIEWS', 'ADD_PEER_REVIEW', 'UPDATE_PEER_REVIEW', 'DELETE_PEER_REVIEW',
+])
+export function appReducer(state: AppState, action: AppAction): AppState {
+  const changesEvaluation = EVALUATION_INPUT_ACTIONS.has(action.type)
+  if (changesEvaluation && Object.values(state.evaluationStatus).includes('confirmed')) return state
+  const next = reduceApp(state, action)
+  if (!changesEvaluation || next === state) return next
+  // 검토 이후 입력을 바꾸면 재검토가 필요하다. 과제·기준은 여러 명에게 영향을 준다.
+  const evaluationStatus = Object.fromEntries(Object.entries(next.evaluationStatus).map(([id, status]) => [id, status === 'reviewed' ? 'evaluating' : status]))
+  return { ...next, evaluationStatus }
 }

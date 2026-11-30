@@ -98,6 +98,8 @@ export interface MeetingActionItem {
 }
 
 export interface MeetingNote {
+  // 일정과 면담 기록을 구분. 기존 항목은 내용을 보존하며 연결 정보로 호환한다.
+  kind?: 'record' | 'schedule'
   id: string
   memberId: string
   date: string

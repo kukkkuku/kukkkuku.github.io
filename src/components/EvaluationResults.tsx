@@ -1,3 +1,4 @@
+import { evaluationReadiness } from '../utils/evaluationReadiness'
 // 평가결과 -- 다 정한 뒤 확인하고 보고하는 화면.
 //   맨 위: 인사이트 한 줄(전체 = 팀 기준, 팀원을 고르면 그 사람 기준) · 「확인 필요 N건」 · 고과 분포 · 확정
 //   「전체 / 팀원」 칩 → 과제별 성과 표 하나. 팀원을 고르면 표는 그대로 두고 그 사람 몫을 파랗게,
@@ -185,20 +186,18 @@ export default function EvaluationResults() {
     return evaluationStatus[memberId] ?? 'evaluating'
   }
   // 상태는 누를 때마다 도는 단추가 아니라, 현재 상태(배지) + 다음 행동(검토 완료 · 결과 확정) + 되돌리기로 나눈다
+  const readinessIssues = evaluationReadiness(state)
+  const [readinessOpen, setReadinessOpen] = useState(false)
   function setStatus(memberId: string, status: EvaluationStatus) {
+    if (status !== 'evaluating' && readinessIssues.length) { setReadinessOpen(true); return }
     dispatch({ type: 'SET_EVALUATION_STATUS', payload: { memberId, status } })
   }
-  // 확정 전에 확인할 것이 남아 있으면 건수를 보여 주고 물어본다(막지는 않는다)
-  const [confirmOneId, setConfirmOneId] = useState<string | null>(null)
   function requestConfirm(memberId: string) {
-    if (checkIssues.length > 0) setConfirmOneId(memberId)
-    else setStatus(memberId, 'confirmed')
+    setStatus(memberId, 'confirmed')
   }
   function confirmAll() {
-    dispatch({
-      type: 'SET_ALL_EVALUATION_STATUS',
-      payload: { memberIds: activeMembers.map((m) => m.id), status: 'confirmed' },
-    })
+    if (readinessIssues.length) { setReadinessOpen(true); setConfirmAllOpen(false); return }
+    dispatch({ type: 'SET_ALL_EVALUATION_STATUS', payload: { memberIds: activeMembers.map((m) => m.id), status: 'confirmed' } })
     setConfirmAllOpen(false)
   }
 
@@ -256,7 +255,7 @@ export default function EvaluationResults() {
 
   // 확인 필요: 보고 전에 따져 볼 것만(없으면 단추를 숨긴다)
   const checks = useMemo(() => {
-    const list: { title: string; desc: string }[] = []
+    const list: { title: string; desc: string }[] = evaluationReadiness(state).map((desc) => ({ title: '입력 확인', desc }))
     const unrated = tasks.filter((t) => t.performanceGrade === null)
     if (unrated.length > 0)
       list.push({ title: '성과등급 미입력', desc: `${unrated.length}건(${unrated.slice(0, 2).map((t) => quoted(t.name)).join(' · ')}${unrated.length > 2 ? ' 외' : ''})은 점수에 들어가지 않았습니다 -- 과제관리 성과등급 칸에서 매겨 주세요` })
@@ -295,13 +294,8 @@ export default function EvaluationResults() {
       if (avgWl >= 72) list.push({ title: '과부하 위험', desc: `${r.member.name} -- 업무량 ${Math.round(avgWl)}/100, ${participated.length}개 과제 병행` })
     })
     return list
-  }, [tasks, activeMembers, contributions, results, prevGradeByMember])
+  }, [state, tasks, activeMembers, contributions, results, prevGradeByMember])
 
-  // 확정 전에 짚을 것(점수에 영향을 주는 것만): 종류별 건수
-  const checkIssues = useMemo(() => {
-    const keys = ['성과등급 미입력', '기여자 없음', '기여도 합계']
-    return keys.map((k) => ({ k, n: checks.filter((c) => c.title === k).length })).filter((x) => x.n > 0)
-  }, [checks])
   const noData = results.length === 0
   const memberIds = highlightId ? [highlightId] : undefined
 
@@ -348,7 +342,7 @@ export default function EvaluationResults() {
           {!noData && (
             <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[length:calc(14px*var(--ui-fs,1))] text-label-2">
               <span className="inline-flex items-center gap-1.5">
-                고과
+                {readinessIssues.length ? '잠정 고과' : '고과'}
                 {gradeCounts
                   .filter((x) => x.n > 0 || x.g !== 'D')
                   .map((x) => (
@@ -360,7 +354,7 @@ export default function EvaluationResults() {
               <span>
                 확정 <b className="text-label">{confirmedCount}</b>/{results.length}명
                 {confirmedCount < results.length && (
-                  <button onClick={() => setConfirmAllOpen(true)} className="ml-2 font-medium text-accent hover:underline" title="팀원 모두 「확정」으로 표시합니다. 점수 · 고과는 바뀌지 않습니다.">
+                  <button onClick={() => setConfirmAllOpen(true)} className="ml-2 font-medium text-accent hover:underline" title="팀원 모두 「확정」으로 표시합니다. 확정 후에는 평가 입력이 잠깁니다. 수정하려면 확정을 해제하세요.">
                     모두 확정
                   </button>
                 )}
@@ -609,21 +603,18 @@ export default function EvaluationResults() {
       )}
 
       <ConfirmDialog
-        open={confirmOneId !== null}
-        title="확인할 것이 남아 있습니다"
-        message={`${checkIssues.map((x) => `${x.k} ${x.n}건`).join(' · ')}\n(위쪽 「확인 필요」에서 내용을 볼 수 있습니다)\n\n그래도 확정으로 표시할까요?`}
-        confirmLabel="확정"
+        open={readinessOpen}
+        title="평가 입력을 먼저 확인하세요"
+        message={readinessIssues.join('\n')}
+        confirmLabel="확인 필요 보기"
         tone="accent"
-        onConfirm={() => {
-          if (confirmOneId) setStatus(confirmOneId, 'confirmed')
-          setConfirmOneId(null)
-        }}
-        onCancel={() => setConfirmOneId(null)}
+        onConfirm={() => { setReadinessOpen(false); setChecksOpen(true) }}
+        onCancel={() => setReadinessOpen(false)}
       />
       <ConfirmDialog
         open={confirmAllOpen}
         title="모두 확정으로 표시"
-        message={'활성 팀원 모두 "확정"으로 표시합니다.\n팀원별 평가를 다 마쳤다는 표시일 뿐, 점수·고과는 바뀌지 않고 잠기지도 않습니다.'}
+        message={'활성 팀원 모두 "확정"으로 표시합니다.\n확정 후에는 과제·팀원·기여도·기준 입력이 잠깁니다. 수정하려면 평가결과에서 모든 확정을 해제하세요.'}
         confirmLabel="확정"
         tone="accent"
         onConfirm={confirmAll}

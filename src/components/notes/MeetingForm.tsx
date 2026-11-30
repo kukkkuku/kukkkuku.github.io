@@ -1,11 +1,8 @@
-import { errText } from '../../utils/googleError'
 import { useEffect, useRef, useState } from 'react'
 import { v4 as uuidv4 } from 'uuid'
-import { AlertTriangle, FoldHorizontal, FileText, MessageSquareText } from 'lucide-react'
+import { FoldHorizontal, FileText, MessageSquareText } from 'lucide-react'
 import { useAppState } from '../../state/AppContext'
-import { useWorkspaces } from '../../state/WorkspaceContext'
 import type { MeetingNote, TeamMember } from '../../types'
-import { createCalendarEvent, deleteCalendarEvent, isCalendarConfigured, updateCalendarEvent } from '../../utils/googleCalendar'
 import ConfirmDialog from '../ConfirmDialog'
 import CollapseToggleButton from '../CollapseToggleButton'
 import DatePicker from '../DatePicker'
@@ -45,8 +42,6 @@ interface MeetingFormProps {
 // 확인이 안 되는 문제가 있었다).
 export default function MeetingForm({ member, focusToken, insights, paper, insightsOpen, onToggleInsights, splitLayout, onCollapse }: MeetingFormProps) {
   const { state, dispatch } = useAppState()
-  const { currentWorkspace } = useWorkspaces()
-  const teamName = currentWorkspace?.teamName ?? ''
   const memberId = member.id
   const todayStr = todayString()
   const commentRef = useRef<HTMLTextAreaElement>(null)
@@ -64,26 +59,7 @@ export default function MeetingForm({ member, focusToken, insights, paper, insig
   // 레일에서 고른 지난 면담(입력 영역에 불러와 수정하기 · 삭제). null이면 새로 쓰는 중
   const [loadedId, setLoadedId] = useState<string | null>(null)
   const [deletingNote, setDeletingNote] = useState<MeetingNote | null>(null)
-  // 캘린더 등록/수정 실패는 면담 기록 저장 자체를 막지는 않지만, 콘솔에만
-  // 조용히 남기면 왜 캘린더에 안 뜨는지 알 방법이 없다 -- 화면에도 보여준다.
-  const [calendarError, setCalendarError] = useState<string | null>(null)
-  // 일정 등록이 실패한 기록(기록은 저장됨) -- 「일정 다시 등록」으로 일정만 다시 시도한다
-  const [retryNote, setRetryNote] = useState<MeetingNote | null>(null)
-  const [retrying, setRetrying] = useState(false)
-  function retryCalendar() {
-    if (!retryNote || retrying) return
-    const n = retryNote
-    setRetrying(true)
-    createCalendarEvent({ memberName: member.name, date: n.date, comment: n.comment, teamName })
-      .then((eventId) => {
-        dispatch({ type: 'UPDATE_MEETING_NOTE', payload: { ...n, calendarEventId: eventId } })
-        setCalendarError(null)
-        setRetryNote(null)
-      })
-      .catch((err) => setCalendarError(errText(err, '캘린더 일정 등록에 실패했습니다.')))
-      .finally(() => setRetrying(false))
-  }
-
+  const [saved, setSaved] = useState(false)
   useEffect(() => {
     setDate(todayStr)
     setComment('')
@@ -94,6 +70,7 @@ export default function MeetingForm({ member, focusToken, insights, paper, insig
     setCareerGoal('')
     setDetailsOpen(false)
     setLoadedId(null)
+    setSaved(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [memberId])
 
@@ -102,29 +79,18 @@ export default function MeetingForm({ member, focusToken, insights, paper, insig
     commentRef.current?.focus()
   }, [focusToken])
 
-  const notes = state.meetingNotes.filter((n) => n.memberId === memberId).sort((a, b) => b.date.localeCompare(a.date))
+  const notes = state.meetingNotes.filter((n) => n.memberId === memberId && n.kind !== 'schedule').sort((a, b) => b.date.localeCompare(a.date))
 
   function handleSave() {
     if (!comment.trim()) return
-    const note: MeetingNote = { id: uuidv4(), memberId, date, comment: comment.trim() }
+    const note: MeetingNote = { id: uuidv4(), memberId, date, comment: comment.trim(), kind: 'record' }
     if (mood) note.mood = mood
     if (strengths.trim()) note.strengths = strengths.trim()
     if (improvements.trim()) note.improvements = improvements.trim()
     if (nextExperience.trim()) note.nextExperience = nextExperience.trim()
     if (careerGoal.trim()) note.careerInterest = careerGoal.trim()
     dispatch({ type: 'ADD_MEETING_NOTE', payload: note })
-    setCalendarError(null)
-    // 오늘/이후 일정만 캘린더에 올린다 -- 지난 일에 대한 메모까지 캘린더에
-    // 박히면 알림 목적에 안 맞는다.
-    if (date >= todayStr && isCalendarConfigured()) {
-      createCalendarEvent({ memberName: member.name, date, comment: note.comment, teamName })
-        .then((eventId) => dispatch({ type: 'UPDATE_MEETING_NOTE', payload: { ...note, calendarEventId: eventId } }))
-        .catch((err) => {
-          console.warn('캘린더 일정 등록 실패:', err)
-          setCalendarError(errText(err, '캘린더 일정 등록에 실패했습니다.'))
-          setRetryNote(note)
-        })
-    }
+    setSaved(true)
     setDate(todayStr)
     setComment('')
     setMood(null)
@@ -169,6 +135,7 @@ export default function MeetingForm({ member, focusToken, insights, paper, insig
     if (!note || !date || !comment.trim()) return
     const updated: MeetingNote = {
       ...note,
+      kind: 'record',
       date,
       comment: comment.trim(),
       mood: mood ?? undefined,
@@ -179,27 +146,7 @@ export default function MeetingForm({ member, focusToken, insights, paper, insig
     }
     dispatch({ type: 'UPDATE_MEETING_NOTE', payload: updated })
     clearForm()
-    setCalendarError(null)
-    if (!isCalendarConfigured()) return
-    if (updated.calendarEventId) {
-      if (date >= todayStr) {
-        void updateCalendarEvent(updated.calendarEventId, { memberName: member.name, date, comment: updated.comment, teamName }).catch((err) => {
-          console.warn('캘린더 일정 수정 실패:', err)
-          setCalendarError(errText(err, '캘린더 일정 수정에 실패했습니다.'))
-        })
-      } else {
-        // 과거 날짜로 바뀌면 더 이상 "예정"이 아니니 캘린더 일정은 지운다.
-        void deleteCalendarEvent(updated.calendarEventId, teamName)
-        dispatch({ type: 'UPDATE_MEETING_NOTE', payload: { ...updated, calendarEventId: undefined } })
-      }
-    } else if (date >= todayStr) {
-      createCalendarEvent({ memberName: member.name, date, comment: updated.comment, teamName })
-        .then((eventId) => dispatch({ type: 'UPDATE_MEETING_NOTE', payload: { ...updated, calendarEventId: eventId } }))
-        .catch((err) => {
-          console.warn('캘린더 일정 등록 실패:', err)
-          setCalendarError(errText(err, '캘린더 일정 등록에 실패했습니다.'))
-        })
-    }
+    setSaved(true)
   }
 
   // 추천 질문을 면담 내용 칸에 끼워 넣는다(이미 적은 내용 뒤에 한 줄로).
@@ -286,7 +233,7 @@ export default function MeetingForm({ member, focusToken, insights, paper, insig
           title="면담 전에 출력해 두고 손으로 적을 수 있는 면담용지"
           className="flex h-8 items-center justify-center rounded-[18px] border border-[#ececef] bg-white px-3 text-[length:calc(13px*var(--ui-fs,1))] text-label shadow-[0_3px_7px_rgba(0,0,0,0.05)] hover:text-accent"
         >
-          면담용지
+          면담용지 출력
         </button>
         {loadedId && (
           <>
@@ -312,27 +259,17 @@ export default function MeetingForm({ member, focusToken, insights, paper, insig
           disabled={!comment.trim()}
           className="flex h-8 min-w-[76px] items-center justify-center rounded-[18px] bg-accent px-3 text-[length:calc(13px*var(--ui-fs,1))] text-white shadow-[0_3px_7px_rgba(0,0,0,0.05)] hover:bg-accent-hover disabled:cursor-not-allowed disabled:bg-[#adadad]"
         >
-          {loadedId ? '수정하기' : '작성하기'}
+          {loadedId ? '수정 내용 저장' : '면담 기록 저장'}
         </button>
       </div>
       {insightsBlock && <div className="mt-[9px] shrink-0">{insightsBlock}</div>}
 
-      {calendarError && (
-        <p className="mt-1.5 flex items-start gap-1.5 rounded-card bg-danger/[0.06] px-2.5 py-1.5 text-[length:calc(14px*var(--ui-fs,1))] text-danger">
-          <AlertTriangle {...icSm} className="mt-0.5 shrink-0" />
-          <span className="min-w-0 flex-1">면담 기록은 저장됐지만 캘린더 등록에 실패했습니다: {calendarError}</span>
-          {retryNote && (
-            <button onClick={retryCalendar} disabled={retrying} className="shrink-0 rounded-control border border-danger/40 px-2 py-0.5 text-xs font-medium hover:bg-danger/10 disabled:opacity-60">
-              {retrying ? '등록 중…' : '일정 다시 등록'}
-            </button>
-          )}
-        </p>
-      )}
+      {saved && <p role="status" className="mt-2 text-xs text-success">면담 기록이 저장되었습니다.</p>}
 
       <textarea
         ref={commentRef}
         value={comment}
-        onChange={(e) => setComment(e.target.value)}
+        onChange={(e) => { setComment(e.target.value); setSaved(false) }}
         rows={4}
         placeholder="면담 내용을 입력하세요."
         className="mt-3 min-h-[120px] w-full flex-1 resize-y rounded-[8px] border border-[#e1e1e5] p-3 text-[length:calc(12px*var(--ui-fs,1))] text-label placeholder:text-[#a1a7b7]"
@@ -435,7 +372,6 @@ export default function MeetingForm({ member, focusToken, insights, paper, insig
         message={`${deletingNote?.date} 면담 기록을 삭제하시겠습니까?`}
         onConfirm={() => {
           if (deletingNote) {
-            if (deletingNote.calendarEventId) void deleteCalendarEvent(deletingNote.calendarEventId, teamName)
             dispatch({ type: 'DELETE_MEETING_NOTE', payload: { id: deletingNote.id } })
             if (deletingNote.id === loadedId) clearForm()
           }

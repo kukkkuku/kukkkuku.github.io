@@ -1,3 +1,4 @@
+import { isMeetingSchedule, syncMeetingCalendarNote } from '../../utils/meetingSchedule'
 import { errText } from '../../utils/googleError'
 import { useState } from 'react'
 import { v4 as uuidv4 } from 'uuid'
@@ -54,7 +55,7 @@ export default function MeetingSchedulePanel({ open, onToggle, onSelectMember }:
   // 날짜별로 (팀원 인덱스, 그 면담 기록) 쌍을 모아둔다 -- 칩 자체에서 바로
   // 삭제할 수 있으려면 인덱스뿐 아니라 기록(note)까지 들고 있어야 한다.
   const notesByDate = new Map<string, { idx: number; note: MeetingNote }[]>()
-  meetingNotes.forEach((n) => {
+  meetingNotes.filter(isMeetingSchedule).forEach((n) => {
     const idx = members.findIndex((m) => m.id === n.memberId)
     if (idx === -1) return
     const list = notesByDate.get(n.date) ?? []
@@ -79,21 +80,16 @@ export default function MeetingSchedulePanel({ open, onToggle, onSelectMember }:
   function confirmDeleteNote() {
     if (!deletingNote) return
     if (deletingNote.calendarEventId) void deleteCalendarEvent(deletingNote.calendarEventId, teamName)
-    dispatch({ type: 'DELETE_MEETING_NOTE', payload: { id: deletingNote.id } })
+    if (deletingNote.kind === 'schedule' || !deletingNote.comment.trim()) {
+      dispatch({ type: 'DELETE_MEETING_NOTE', payload: { id: deletingNote.id } })
+    } else {
+      dispatch({ type: 'UPDATE_MEETING_NOTE', payload: { ...deletingNote, calendarEventId: undefined } })
+    }
     setDeletingNote(null)
   }
 
-  // "일정 연동" -- 이 앱은 서버가 없는 정적 사이트라 구글 캘린더 쪽 변경을
-  // 실시간으로(웹훅) 받을 수 없다. 대신 버튼을 누른 시점에 "{팀명} 면담"
-  // 캘린더의 현재 상태를 통째로 읽어와 세 방향으로 맞춘다. 이 패널은 팀
-  // 전체 일정을 다루므로(특정 팀원 화면이 아니다) 모든 팀원의 기록을
-  // 대상으로 한다.
-  //   1) 구글 캘린더에서 지워진 일정 -> 연결된 면담 기록도 함께 지운다
-  //      (연결만 끊고 남겨두면 삭제가 앱에 반영되지 않은 것처럼 보인다).
-  //   2) 구글 캘린더에서 날짜/설명을 고친 일정 -> 연결된 면담 기록의
-  //      날짜/코멘트를 그 값으로 덮어써서 맞춘다.
-  //   3) 이 앱이 모르는, "{팀원 이름} 면담" 형식의 일정 -> 그 팀원의 새
-  //      면담 기록으로 가져온다.
+  // 일정 연동은 일정만 갱신한다. 이전 버전에서 일정과 연결된 기록은
+  // 외부 일정이 지워져도 본문을 보존하고 연결만 해제한다.
   async function handleSyncCalendar() {
     if (!isCalendarConfigured() || syncing) return
     setSyncing(true)
@@ -106,21 +102,16 @@ export default function MeetingSchedulePanel({ open, onToggle, onSelectMember }:
       for (const note of meetingNotes) {
         if (!note.calendarEventId) continue
         const ev = eventById.get(note.calendarEventId)
-        if (!ev) {
-          // 구글 캘린더에서 지운 일정은 이 앱의 면담 기록도 함께 지운다 --
-          // 연결만 끊고 기록을 남겨두면 "캘린더에서 지웠는데 앱엔 그대로
-          // 남아있다"는 것과 같아서 삭제가 반영된 것처럼 보이지 않는다.
+        const next = syncMeetingCalendarNote(note, ev)
+        if (!next) {
           dispatch({ type: 'DELETE_MEETING_NOTE', payload: { id: note.id } })
           unlinked++
-          continue
+        } else if (next !== note) {
+          dispatch({ type: 'UPDATE_MEETING_NOTE', payload: next })
+          if (!ev) unlinked++
+          else updated++
         }
-        // 설명이 비어 있으면(구글 쪽에서 지운 게 아니라 원래 없던 경우가
-        // 대부분) 기존 코멘트를 그대로 둔다.
-        const nextComment = ev.description?.trim() || note.comment
-        if (ev.date !== note.date || nextComment !== note.comment) {
-          dispatch({ type: 'UPDATE_MEETING_NOTE', payload: { ...note, date: ev.date, comment: nextComment } })
-          updated++
-        }
+
       }
 
       const linkedEventIds = new Set(meetingNotes.map((n) => n.calendarEventId).filter((id): id is string => Boolean(id)))
@@ -135,12 +126,13 @@ export default function MeetingSchedulePanel({ open, onToggle, onSelectMember }:
           date: ev.date,
           comment: ev.description?.trim() || '(Google 캘린더에서 가져온 일정)',
           calendarEventId: ev.id,
+          kind: 'schedule',
         }
         dispatch({ type: 'ADD_MEETING_NOTE', payload: note })
         imported++
       }
 
-      const parts = [imported > 0 && `${imported}건 가져옴`, updated > 0 && `${updated}건 갱신됨`, unlinked > 0 && `${unlinked}건 삭제됨`].filter(
+      const parts = [imported > 0 && `${imported}건 가져옴`, updated > 0 && `${updated}건 갱신됨`, unlinked > 0 && `${unlinked}건 일정 삭제·연결 해제`].filter(
         (v): v is string => Boolean(v),
       )
       setSyncMessage(parts.length > 0 ? parts.join(' · ') : '변경된 내용이 없습니다.')
@@ -182,7 +174,7 @@ export default function MeetingSchedulePanel({ open, onToggle, onSelectMember }:
                 type="button"
                 onClick={handleSyncCalendar}
                 disabled={syncing}
-                title={`Google 캘린더의 "{팀원} 면담" 일정을 이 팀의 면담 기록과 맞춥니다.`}
+                title={`Google 캘린더의 "{팀원} 면담" 일정을 가져옵니다. 작성한 면담 기록은 변경하지 않습니다.`}
                 className="flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-[18px] border border-[#ececef] bg-white px-3 text-[length:calc(13px*var(--ui-fs,1))] text-label shadow-[0_3px_7px_rgba(0,0,0,0.05)] hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {syncButtonContent}
@@ -266,7 +258,7 @@ export default function MeetingSchedulePanel({ open, onToggle, onSelectMember }:
   }
 
   const dayNotes = members
-    .map((member, idx) => ({ member, idx, note: meetingNotes.find((n) => n.memberId === member.id && n.date === selectedDate) }))
+    .map((member, idx) => ({ member, idx, note: meetingNotes.find((n) => isMeetingSchedule(n) && n.memberId === member.id && n.date === selectedDate) }))
     .filter((x): x is { member: (typeof members)[number]; idx: number; note: MeetingNote } => !!x.note)
   const todayMembers = todayEntries
     .map(({ idx, note }) => ({ member: members[idx], idx, note }))
@@ -276,7 +268,7 @@ export default function MeetingSchedulePanel({ open, onToggle, onSelectMember }:
     const memberId = addMemberId ?? members[0]?.id
     if (!memberId) return
     const member = members.find((m) => m.id === memberId)
-    const note: MeetingNote = { id: uuidv4(), memberId, date: selectedDate, comment: '' }
+    const note: MeetingNote = { id: uuidv4(), memberId, date: selectedDate, comment: '', kind: 'schedule' }
     dispatch({ type: 'ADD_MEETING_NOTE', payload: note })
     setCalendarError(null)
     // 오늘/이후 일정만 캘린더에 올린다 -- 지난 날짜로 기록을 남기는 경우까지
@@ -302,7 +294,7 @@ export default function MeetingSchedulePanel({ open, onToggle, onSelectMember }:
                 type="button"
                 onClick={handleSyncCalendar}
                 disabled={syncing}
-                title={`Google 캘린더의 "{팀원} 면담" 일정을 이 팀의 면담 기록과 맞춥니다.`}
+                title={`Google 캘린더의 "{팀원} 면담" 일정을 가져옵니다. 작성한 면담 기록은 변경하지 않습니다.`}
                 className="flex min-w-0 items-center gap-1 whitespace-nowrap text-[length:calc(14px*var(--ui-fs,1))] font-medium text-label-2 hover:text-accent disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {syncButtonContent}

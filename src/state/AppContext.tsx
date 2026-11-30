@@ -1,6 +1,7 @@
+import { toast } from '../components/ui/Toast'
 import { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState, type ReactNode } from 'react'
 import type { AppState } from '../types'
-import { appReducer, createEmptyState, syncAutoDistribution, type AppAction } from './appReducer'
+import { appReducer, EVALUATION_INPUT_ACTIONS, createEmptyState, syncAutoDistribution, type AppAction } from './appReducer'
 import { isUntouchedLegacySample, migrateAppState } from '../utils/migrate'
 import { useWorkspaces, workspaceStateKey } from './WorkspaceContext'
 
@@ -75,10 +76,14 @@ export function AppProvider({ workspaceId, children }: { workspaceId: string; ch
   // 자연히 제외된다(React StrictMode의 effect 중복 실행에도 영향받지 않음).
   const dispatch = useCallback<React.Dispatch<AppAction>>(
     (action) => {
+      if (EVALUATION_INPUT_ACTIONS.has(action.type) && Object.values(state.evaluationStatus).includes('confirmed')) {
+        toast('확정된 평가가 있습니다. 평가결과에서 확정을 해제한 뒤 입력을 수정하세요.', 'error')
+        return
+      }
       rawDispatch(action)
       touchWorkspace(workspaceId)
     },
-    [touchWorkspace, workspaceId],
+    [touchWorkspace, workspaceId, state.evaluationStatus],
   )
 
   return <AppContext.Provider value={{ state, dispatch, workspaceId, recentlyAddedIds, markRecentlyAdded, localSave }}>{children}</AppContext.Provider>

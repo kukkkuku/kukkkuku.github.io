@@ -12,11 +12,10 @@ import { createPortal } from 'react-dom'
 import Button from './Button'
 import ConfirmDialog from './ConfirmDialog'
 import EvaluationPeriodPicker from './EvaluationPeriodPicker'
-import PillTabs from './ui/PillTabs'
+import Select from './ui/Select'
 import { markNewWorkspace } from './work/PerfStartDialog'
 import IconButton from './IconButton'
 import AppShell, { PageHeader } from './shell/AppShell'
-import InfoTip from './ui/InfoTip'
 import YearPicker from './YearPicker'
 import { icSm } from './ui/icon'
 import { updateUsers } from '../utils/accessSheet'
@@ -36,12 +35,12 @@ function AvatarRow({ names }: { names: string[] }) {
   const visible = names.slice(0, MAX_VISIBLE_AVATARS)
   const overflow = names.length - visible.length
   const circleClass =
-    'flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-black/[0.05] text-[length:calc(12.5px*var(--ui-fs,1))] font-semibold text-label-2'
+    'inline-flex min-h-7 items-center rounded-control bg-subtle px-2 text-[length:calc(12.5px*var(--ui-fs,1))] text-label-2'
   return (
     <span className="flex flex-wrap items-center gap-1">
       {visible.map((name, i) => (
         <span key={`${name}-${i}`} className={circleClass} title={name}>
-          {name.slice(0, 2)}
+          {name}
         </span>
       ))}
       {overflow > 0 && <span className={circleClass}>+{overflow}</span>}
@@ -383,40 +382,11 @@ export default function WorkspaceLanding() {
   const yearWorkspaces = teamWorkspaces
     .filter((w) => w.evaluationYear === appYear)
     .sort((a, b) => (a.evaluationPeriodCode ?? '').localeCompare(b.evaluationPeriodCode ?? '') || a.createdAt.localeCompare(b.createdAt))
-  // 연도 탭: 이 팀에 평가가 있는 해만(지금 보는 해는 비어 있어도 보여 줌, 최신 연도가 왼쪽)
-  const tabYears = Array.from(new Set([...teamWorkspaces.map((w) => w.evaluationYear), appYear])).sort((a, b) => b - a)
 
   // 팀 이름 바꾸기: 팀원 명단(권한 시트)에 이 팀으로 적힌 사람도 같이 바꿀지 -- 관리자가 추가한 팀원까지 모두
   // (예전엔 내가 추가한 사람만 바꿔서 관리자가 넣은 팀원은 옛 팀에 남았다)
   const accessHits = useMemo(() => (access && me ? access.users.filter((u) => u.team.trim() === teamName.trim()) : []), [access, me, teamName])
   const othersAdded = accessHits.filter((u) => u.email !== me && u.addedBy !== me).length
-  // 팀 이름 맞추기 안내: 권한 시트의 내 팀이 이 평가 목록 팀 이름과 다르고,
-  // 평가 목록 이름의 팀이 권한 시트에서 사라졌거나(관리자가 이름을 바꿈) 팀장이 없을 때(내가 다른 팀으로 옮겨짐).
-  // 내가 여러 팀을 맡아 평가 목록에 팀이 여럿이어도, 그 팀이 권한 시트에 살아 있으면 묻지 않는다.
-  const alignTo = useMemo(() => {
-    const mine = myTeam.trim()
-    const t = teamName.trim()
-    if (!access || !mine || !t || mine === t) return ''
-    const inSheet = access.users.filter((u) => u.team.trim() === t)
-    const gone = inSheet.length === 0
-    const leaderless = !inSheet.some((u) => u.role !== 'member')
-    return gone || leaderless ? mine : ''
-  }, [access, myTeam, teamName])
-  const alignKey = `team-align-later:${teamName}->${alignTo}`
-  const [alignLater, setAlignLater] = useState(() => {
-    try {
-      return sessionStorage.getItem(alignKey) === '1'
-    } catch {
-      return false
-    }
-  })
-  useEffect(() => {
-    try {
-      setAlignLater(sessionStorage.getItem(alignKey) === '1')
-    } catch {
-      setAlignLater(false)
-    }
-  }, [alignKey])
   async function doRenameTeam(to: string, alsoAccess: boolean) {
     const from = teamName
     renameTeam(from, to)
@@ -472,35 +442,6 @@ export default function WorkspaceLanding() {
           </p>
         )}
 
-        {/* 팀 이름 맞추기: 권한 시트의 내 팀과 평가 목록 팀 이름이 다를 때(관리자가 이름을 바꿨거나 팀을 옮김) */}
-        {alignTo && !alignLater && (
-          <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-card border border-accent/30 bg-accent-soft px-4 py-3 text-[length:calc(14px*var(--ui-fs,1))] text-label">
-            <span className="min-w-0 flex-1">
-              관리에서 내 팀이 <b className="text-accent">「{alignTo}」</b>(으)로 되어 있습니다(평가 목록은 「{teamName}」). 평가 목록 팀 이름도 맞출까요?
-            </span>
-            <span className="flex shrink-0 items-center gap-2">
-              <Button variant="primary" size="sm" onClick={() => void doRenameTeam(alignTo, false)}>
-                「{alignTo}」(으)로 맞추기
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => {
-                  try {
-                    sessionStorage.setItem(alignKey, '1')
-                  } catch {
-                    // 기억 못 해도 지금은 닫는다
-                  }
-                  setAlignLater(true)
-                }}
-              >
-                나중에
-              </Button>
-            </span>
-            <InfoTip label="팀 이름 맞추기 설명" width={320} align="right">
-              이 팀의 평가{teamWorkspaces.length ? ` ${teamWorkspaces.length}개` : ''} · 인사평가 이력 · 승진 기준이 새 이름으로 옮겨집니다. 드라이브 백업 폴더 · 면담 캘린더는 새 이름으로 새로 만들어집니다(이전 것은 그대로). 맞추기 전에는 「{alignTo}」 팀원이 이 팀 평가에 자동으로 들어오지 않습니다.
-            </InfoTip>
-          </div>
-        )}
         {teamNames.length === 0 ? (
           // 팀이 하나도 없을 때: 가운데 카드 하나
           <section className="mx-auto mt-16 max-w-md rounded-[16px] bg-white px-8 py-10 text-center shadow-card">
@@ -515,14 +456,12 @@ export default function WorkspaceLanding() {
           </section>
         ) : (
           <>
-            {/* 팀 탭: 팀이 둘 이상일 때만(하나면 아래 제목이 팀 이름). 팀 이름은 한 곳에서만 보인다 */}
-            {teamNames.length > 1 && (
-              <PillTabs items={teamNames.map((n) => ({ key: n, label: n }))} value={teamName} onChange={setTeamName} fit />
-            )}
-
-            {/* 팀 머리: (팀이 하나면 이름) · ⋯(이름 바꾸기 · 새 팀 · 삭제) · 팀원 초대 · 새 평가 */}
-            <header className={`${teamNames.length > 1 ? 'mt-4' : 'mt-1'} flex flex-wrap items-center gap-x-3 gap-y-3`}>
-              {teamNames.length <= 1 && <h2 className="text-[length:calc(26px*var(--ui-fs,1))] font-semibold tracking-[-0.02em] text-label">{teamName}</h2>}
+            <section aria-label="팀과 연도" className="rounded-panel border border-separator bg-subtle p-5">
+            <header className="flex flex-wrap items-center gap-3">
+              <Select value={teamName} onChange={(e) => setTeamName(e.target.value)} aria-label="팀 선택" className="h-10 min-w-[180px] text-lg font-semibold">
+                {teamNames.map((name) => <option key={name} value={name}>{name}</option>)}
+              </Select>
+              <YearPicker year={appYear} onChange={setAppYear} yearsWithData={new Set(teamWorkspaces.map((w) => w.evaluationYear))} />
               <div className="relative">
                 <IconButton onClick={() => setTeamMenu(!teamMenu)} aria-label="팀 메뉴" title="팀 이름 바꾸기 · 새 팀 · 삭제" aria-expanded={teamMenu}>
                   <Ellipsis size={18} strokeWidth={1.8} />
@@ -548,15 +487,12 @@ export default function WorkspaceLanding() {
                 <Button onClick={() => setDialog('invite')}>
                   <UserPlus {...icSm} /> 팀원 초대
                 </Button>
-                <Button variant="primary" onClick={() => setDialog('newEval')}>
-                  <Plus {...icSm} /> 새 평가
-                </Button>
               </span>
             </header>
 
             {/* 팀원 한 줄: 팀 전체 팀원. 누르면 팀원 초대(초대 상태는 그 창에서) */}
             <button onClick={() => setDialog('invite')} className="group mt-2 flex max-w-full flex-wrap items-center gap-x-2 gap-y-1 text-left text-[length:calc(14px*var(--ui-fs,1))]" title="팀원 초대 열기">
-              <span className="text-label-2">팀원 {members.length}명</span>
+              <span className="text-label-2">현재 팀원 {members.length}명</span>
               {members.length === 0 ? (
                 <span className="text-accent group-hover:underline">Gmail 아이디로 초대하기</span>
               ) : (
@@ -570,24 +506,13 @@ export default function WorkspaceLanding() {
               )}
             </button>
 
-            {/* 연도 탭: 이 팀의 연도별 평가 개수를 한눈에(과제 입력과 같은 연도가 바뀜). 다른 연도는 오른쪽 달력에서 */}
-            <div className="mt-6 flex items-center gap-2">
-              <PillTabs
-                items={tabYears.map((y) => {
-                  const n = teamWorkspaces.filter((w) => w.evaluationYear === y).length
-                  return { key: String(y), label: String(y), badge: n > 0 ? n : undefined }
-                })}
-                value={String(appYear)}
-                onChange={(k) => setAppYear(Number(k))}
-                fit
-              />
-              <span title="다른 연도 보기">
-                <YearPicker year={appYear} onChange={setAppYear} addLabel="연도" yearsWithData={new Set(teamWorkspaces.map((w) => w.evaluationYear))} />
-              </span>
-            </div>
-
-            {/* 평가 */}
-            <section className="mt-6">
+            </section>
+            {/* 선택 맥락과 평가 프로젝트를 구분한다. */}
+            <section className="mt-8 border-t border-separator pt-6" aria-label="평가 프로젝트">
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <h2 className="text-xl font-semibold text-label">평가 프로젝트 <span className="ml-2 text-sm font-normal text-label-2">{yearWorkspaces.length}개</span></h2>
+                <Button variant="primary" onClick={() => setDialog('newEval')}><Plus {...icSm} /> 새 평가</Button>
+              </div>
               {yearWorkspaces.length === 0 ? (
                 <div className="flex flex-col items-center rounded-[16px] border border-dashed border-separator px-6 py-12 text-center">
                   <p className={`text-[length:calc(16px*var(--ui-fs,1))] font-semibold text-label`}>{appYear}년 평가가 아직 없습니다</p>
