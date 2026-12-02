@@ -616,7 +616,7 @@ export default function MembersPanel({
       </p>
     ) : (
       <div className="overflow-hidden rounded-card border border-separator">
-        <div className="max-h-[560px] overflow-auto">
+        <div className="overflow-x-auto">
           <table className="table-fixed text-[length:calc(14px*var(--ui-fs,1))]" style={{ width: 40 + cols.reduce((n, k) => n + colW(k), 0), minWidth: '100%' }}>
             <colgroup>
               <col style={{ width: scope === 'all' && isAdmin ? 52 : 40 }} />
