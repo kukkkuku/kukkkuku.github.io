@@ -18,3 +18,9 @@ export function addEvaluationYearTabs(tabs: EvaluationYearTabs, team: string, ye
   if (JSON.stringify(next) === JSON.stringify(tabs[team])) return tabs
   return { ...tabs, [team]: next }
 }
+
+// 평가 데이터가 있는 연도와 마지막 탭은 삭제하지 않는다.
+export function removeEvaluationYearTab(tabs: EvaluationYearTabs, team: string, year: number, visibleYears: number[], yearsWithData: number[]): EvaluationYearTabs {
+  if (!team || visibleYears.length <= 1 || yearsWithData.includes(year) || !visibleYears.includes(year)) return tabs
+  return { ...tabs, [team]: visibleYears.filter((y) => y !== year) }
+}

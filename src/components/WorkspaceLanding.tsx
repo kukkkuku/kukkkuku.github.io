@@ -1,5 +1,5 @@
 import { accountScope } from '../utils/accountScope'
-import { addEvaluationYearTabs, readEvaluationYearTabs } from '../utils/evaluationYearTabs'
+import { addEvaluationYearTabs, readEvaluationYearTabs, removeEvaluationYearTab } from '../utils/evaluationYearTabs'
 import { errText } from '../utils/googleError'
 import { useEffect, useMemo, useState } from 'react'
 import { setAppYear, useAppYear } from '../utils/appYear'
@@ -402,6 +402,13 @@ export default function WorkspaceLanding() {
     setAppYear(year)
   }
 
+  function removeYear(year: number) {
+    const protectedYears = teamWorkspaces.map((w) => w.evaluationYear)
+    if (tabYears.length <= 1 || protectedYears.includes(year)) return
+    setYearTabs((prev) => removeEvaluationYearTab(prev, teamName, year, tabYears, protectedYears))
+    if (appYear === year) setAppYear(tabYears.find((y) => y !== year)!)
+  }
+
   // 팀 이름 바꾸기: 팀원 명단(권한 시트)에 이 팀으로 적힌 사람도 같이 바꿀지 -- 관리자가 추가한 팀원까지 모두
   // (예전엔 내가 추가한 사람만 바꿔서 관리자가 넣은 팀원은 옛 팀에 남았다)
   const accessHits = useMemo(() => (access && me ? access.users.filter((u) => u.team.trim() === teamName.trim()) : []), [access, me, teamName])
@@ -588,15 +595,25 @@ export default function WorkspaceLanding() {
 
             {/* 연도 탭: 이 팀의 연도별 평가 개수를 한눈에(과제 입력과 같은 연도가 바뀜). 다른 연도는 오른쪽 달력에서 */}
             <div className="mt-6 flex items-center gap-2">
-              <PillTabs
-                items={tabYears.map((y) => {
-                  const n = teamWorkspaces.filter((w) => w.evaluationYear === y).length
-                  return { key: String(y), label: String(y), badge: n > 0 ? n : undefined }
+              <div role="tablist" aria-label="평가 연도" className="flex h-[38px] min-w-0 max-w-full items-center gap-0.5 overflow-x-auto rounded-t-control bg-subtle px-2">
+                {tabYears.map((year) => {
+                  const count = teamWorkspaces.filter((w) => w.evaluationYear === year).length
+                  const selected = year === appYear
+                  const removable = count === 0 && tabYears.length > 1
+                  return (
+                    <div key={year} className={`flex shrink-0 items-center rounded-control ${selected ? 'bg-surface shadow-control' : ''}`}>
+                      <button type="button" role="tab" aria-selected={selected} onClick={() => setAppYear(year)} className={`flex h-7 items-center gap-1.5 px-2.5 text-xs tabular-nums ${selected ? 'font-semibold text-label' : 'text-label-2 hover:text-label'}`}>
+                        {year}{count > 0 && <span className="font-normal text-label-3">{count}</span>}
+                      </button>
+                      {removable && (
+                        <button type="button" onClick={() => removeYear(year)} aria-label={`${year}년 탭 삭제`} title="빈 연도 탭 삭제" className="mr-1 rounded-control p-0.5 text-label-3 hover:bg-black/[0.05] hover:text-label">
+                          <X {...icSm} />
+                        </button>
+                      )}
+                    </div>
+                  )
                 })}
-                value={String(appYear)}
-                onChange={(k) => setAppYear(Number(k))}
-                fit
-              />
+              </div>
               <span title="평가 연도 탭 추가">
                 <YearPicker year={appYear} onChange={addYear} addLabel="연도" yearsWithData={new Set(teamWorkspaces.map((w) => w.evaluationYear))} />
               </span>

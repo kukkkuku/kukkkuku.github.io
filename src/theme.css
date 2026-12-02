@@ -227,7 +227,7 @@ html[data-theme='pace'] {
   --nav-h: 38px;
   --nav-fs: 13px;
   --nav-fg: #72727e;
-  --nav-bg: #eeeef1;
+  --nav-bg: transparent;
   --nav-label-fs: 11px;
   --nav-label-fg: #a4a4b2;
 
