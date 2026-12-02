@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAppState } from '../state/AppContext'
+import { useAppMode } from '../state/AppMode'
 import type { Importance, PerformanceGrade } from '../types'
 import { IMPORTANCE_OPTIONS, PERFORMANCE_GRADE_OPTIONS } from '../types'
 import {
@@ -137,6 +138,7 @@ export function OutOfSyncBanner() {
 
 export default function EvaluationMatrix() {
   const { state, dispatch } = useAppState()
+  const { setPerfStage } = useAppMode()
   const { tasks, members, contributions, criteria } = state
   const peerInputs = peerInputsOf(state)
   const memberResults = calcMemberResults(members, tasks, contributions, criteria, peerInputs)
@@ -440,9 +442,23 @@ export default function EvaluationMatrix() {
       <OutOfSyncBanner />
 
       {tasks.length === 0 || activeMembers.length === 0 ? (
-        <p className="mt-4 rounded-control bg-black/[0.03] px-4 py-6 text-center text-[length:calc(14px*var(--ui-fs,1))] text-label-2">
-          {tasks.length === 0 ? '평가 매트릭스를 입력하려면 먼저 과제를 등록하세요.' : '활성화된 팀원이 없습니다. 팀원 관리에서 팀원을 활성화하세요.'}
-        </p>
+        <section className="mt-4 rounded-card border border-separator px-6 py-10 text-center" aria-labelledby="evaluation-empty-title">
+          <h2 id="evaluation-empty-title" className="text-[length:calc(18px*var(--ui-fs,1))] font-semibold text-label">
+            {tasks.length === 0 ? '평가할 과제를 먼저 선택해 주세요' : '평가할 팀원을 먼저 설정해 주세요'}
+          </h2>
+          <p className="mt-3 text-[length:calc(14px*var(--ui-fs,1))] leading-6 text-label-2">
+            {tasks.length === 0
+              ? state.workBoard.items.length > 0
+                ? '과제관리에서 왼쪽 체크박스로 평가할 과제를 선택하세요.'
+                : '과제관리에서 추진현황의 과제를 가져오거나 새 과제를 추가한 뒤, 왼쪽 체크박스로 평가 대상을 선택하세요.'
+              : '팀원관리에서 평가에 참여할 팀원을 추가하거나 기존 팀원을 활성화하세요.'}
+            <br />
+            {tasks.length === 0 ? '선택을 마치고 평가하기로 돌아오면 팀원별 기여도를 입력할 수 있습니다.' : '설정을 마치고 평가하기로 돌아오면 팀원별 기여도를 입력할 수 있습니다.'}
+          </p>
+          <Button type="button" variant="primary" className="mt-5" onClick={() => setPerfStage(tasks.length === 0 ? 'work' : 'members')}>
+            {tasks.length === 0 ? '과제관리로 이동' : '팀원관리로 이동'}
+          </Button>
+        </section>
       ) : (
         <>
           {view === 'member' ? (
