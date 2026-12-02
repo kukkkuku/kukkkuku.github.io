@@ -1,26 +1,49 @@
-// 표 틀의 높이를 브라우저 창에 맞춘다: 창 높이 - 틀의 위치(맨 위로 스크롤했을 때) - 아래 여백.
-// 표가 길어도 페이지는 스크롤되지 않고 표 안에서만 스크롤돼서, 가로 스크롤 막대가 늘 화면 안에 보인다.
-// 틀이 나중에 그려져도(데이터를 불러온 뒤) 재도록 콜백 ref를 돌려준다: <div ref={ref} style={{ maxHeight: h }}>
+// 표의 현재 화면 위치부터 보이는 화면 아래까지 사용한다.
+// 머리·도구 줄·사이드바가 바뀌거나 글꼴이 늦게 로드돼도 다시 계산한다.
 import { useLayoutEffect, useState } from 'react'
 
-export function useFitHeight(bottomGap: number, min = 240) {
+export function availableTableHeight(top: number, viewportHeight: number, bottomGap: number, viewportTop = 0): number {
+  return Math.max(0, Math.floor(viewportTop + viewportHeight - Math.max(viewportTop, top) - bottomGap))
+}
+
+export function useFitHeight(bottomGap: number) {
   const [el, setEl] = useState<HTMLElement | null>(null)
   const [h, setH] = useState<number | undefined>(undefined)
   useLayoutEffect(() => {
     if (!el) return
+    let frame: number | null = null
+    let disposed = false
     const update = () => {
-      const top = el.getBoundingClientRect().top + window.scrollY
-      setH(Math.max(min, Math.floor(window.innerHeight - top - bottomGap)))
+      frame = null
+      if (disposed) return
+      const viewport = window.visualViewport
+      const next = availableTableHeight(el.getBoundingClientRect().top, viewport?.height ?? window.innerHeight, bottomGap, viewport?.offsetTop ?? 0)
+      setH((prev) => prev === next ? prev : next)
+    }
+    const schedule = () => {
+      if (!disposed && frame === null) frame = window.requestAnimationFrame(update)
     }
     update()
-    window.addEventListener('resize', update)
-    // 위쪽(머리 · 도구 줄) 높이가 바뀌면 다시 잰다
-    const ro = new ResizeObserver(update)
-    if (el.parentElement) ro.observe(el.parentElement)
+    window.addEventListener('resize', schedule)
+    window.addEventListener('scroll', schedule, { passive: true })
+    window.visualViewport?.addEventListener('resize', schedule)
+    window.visualViewport?.addEventListener('scroll', schedule)
+    // 부모 높이가 그대로여도 앞선 형제 요소의 높이에 따라 표 위치가 바뀐다.
+    const ro = new ResizeObserver(schedule)
+    for (let node: HTMLElement | null = el; node; node = node.parentElement) {
+      ro.observe(node)
+      for (let sibling = node.previousElementSibling; sibling; sibling = sibling.previousElementSibling) ro.observe(sibling)
+    }
+    void document.fonts?.ready.then(schedule)
     return () => {
-      window.removeEventListener('resize', update)
+      disposed = true
+      if (frame !== null) window.cancelAnimationFrame(frame)
+      window.removeEventListener('resize', schedule)
+      window.removeEventListener('scroll', schedule)
+      window.visualViewport?.removeEventListener('resize', schedule)
+      window.visualViewport?.removeEventListener('scroll', schedule)
       ro.disconnect()
     }
-  }, [el, bottomGap, min])
+  }, [el, bottomGap])
   return [setEl, h] as const
 }
