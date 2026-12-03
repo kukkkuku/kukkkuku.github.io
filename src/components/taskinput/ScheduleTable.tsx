@@ -669,18 +669,36 @@ const LINE_BTN =
 function ResizeHandle({
   width,
   onResize,
-  lineH,
   extra,
   extraTop,
 }: {
   width: number
   onResize?: (w: number) => void
-  lineH?: number
   extra?: React.ReactNode
   extraTop?: number
 }) {
+  const [guide, setGuide] = useState<{ left: number; top: number; height: number } | null>(null)
+  useEffect(() => {
+    if (!guide) return
+    const clear = () => setGuide(null)
+    window.addEventListener('scroll', clear, true)
+    window.addEventListener('resize', clear)
+    return () => {
+      window.removeEventListener('scroll', clear, true)
+      window.removeEventListener('resize', clear)
+    }
+  }, [guide])
   return (
     <span
+      onMouseEnter={(e) => {
+        const table = e.currentTarget.closest('table')
+        const box = table?.parentElement
+        if (!table || !box) return
+        const handle = e.currentTarget.getBoundingClientRect()
+        const bottom = Math.min(table.getBoundingClientRect().bottom, box.getBoundingClientRect().bottom, window.innerHeight)
+        setGuide({ left: handle.left + handle.width / 2, top: handle.top, height: Math.max(0, bottom - handle.top) })
+      }}
+      onMouseLeave={() => setGuide(null)}
       onMouseDown={(e) => {
         if ((e.target as HTMLElement).closest('button')) return
         e.preventDefault()
@@ -701,10 +719,10 @@ function ResizeHandle({
       title={onResize && !extra ? '끌어서 열 폭 조절' : ''}
       className={`group/rs absolute -right-[4px] top-0 z-30 h-full w-[8px] ${onResize ? 'cursor-col-resize' : ''}`}
     >
-      <span
-        className="pointer-events-none absolute left-1/2 top-0 w-[2px] -translate-x-1/2 bg-accent opacity-0 group-hover/rs:opacity-100"
-        style={{ height: lineH ?? '100%' }}
-      />
+      {guide && createPortal(
+        <span aria-hidden="true" className="pointer-events-none fixed z-40 w-[2px] bg-accent" style={guide} />,
+        document.body,
+      )}
       {extra && (
         <span
           title=""
@@ -1369,16 +1387,12 @@ export default function ScheduleTable({
   }
   // 표를 담은 칸의 폭(가로 꽉 채우기)
   const tableRef = useRef<HTMLTableElement>(null)
-  // 표 높이(열 추가 세로선을 표 끝까지만 -- 화면 높이로 그리면 짧은 표에도 세로 스크롤이 생긴다)
-  const [tableH, setTableH] = useState(0)
-  const [headTopH, setHeadTopH] = useState(0) // 머리글 첫 줄 높이(아래 줄 머리글의 세로선은 그만큼 짧게)
+  // 머리글 높이(+ 열 버튼의 위치를 맞춘다). 조절선은 고정 오버레이로 표시한다.
   const [headH, setHeadH] = useState(0) // 머리글 전체 높이(+ 열 버튼을 머리글 바로 아래 한 줄에)
   useEffect(() => {
     const el = tableRef.current
     if (!el) return
     const ro = new ResizeObserver(() => {
-      setTableH(el.offsetHeight)
-      setHeadTopH(el.tHead?.rows[0]?.offsetHeight ?? 0)
       setHeadH(el.tHead?.offsetHeight ?? 0)
     })
     ro.observe(el)
@@ -1824,7 +1838,6 @@ export default function ScheduleTable({
         + 열
       </button>
     ) : null
-  const subLineH = Math.max(0, tableH - headTopH) // 머리글 아래 줄에서 시작하는 선의 길이
   // ---- 채우기 점: 고른 범위를 아래·위·오른쪽·왼쪽으로 끌어 늘리면 원래 칸 값(서식 · 색 포함)을 반복해 채운다
   const [fillTo, setFillTo] = useState<{ r1: number; r2: number; c1: number; c2: number } | null>(null)
   const fillCorner = selRect && !readOnly && onCells ? `${rows[selRect.r2]?.row.key}|${editIds[selRect.c2]}` : null
@@ -2458,7 +2471,7 @@ export default function ScheduleTable({
               className={`sticky z-20 cursor-pointer px-2 py-2 font-bold ${thBorder}`}
             >
               {headEdit?.key === 'l2' ? headEditor('l2', false) : '구분(L2)'}
-              {onResize && <ResizeHandle width={wL2} onResize={(v) => resizeTo('l2', v)} lineH={tableH} />}
+              {onResize && <ResizeHandle width={wL2} onResize={(v) => resizeTo('l2', v)} />}
             </th>
             <th
               rowSpan={2}
@@ -2471,7 +2484,7 @@ export default function ScheduleTable({
               className={`sticky z-20 cursor-pointer px-2 py-2 font-bold ${thBorder}`}
             >
               {headEdit?.key === 'l3' ? headEditor('l3', false) : '과제(L3)'}
-              {onResize && <ResizeHandle width={wL3} onResize={(v) => resizeTo('l3', v)} lineH={tableH} />}
+              {onResize && <ResizeHandle width={wL3} onResize={(v) => resizeTo('l3', v)} />}
               {/* 일정을 숨겼으면 L3 열 오른쪽 끝(머리글 경계)에 열기 단추 -- 열 추가 단추와 같은 방식으로 경계에 걸쳐 뜬다 */}
               {scheduleMode === 'hidden' && onShowSchedule && (
                 <button
@@ -2514,7 +2527,7 @@ export default function ScheduleTable({
                     <ResizeHandle
                       width={wWeek * weekCols.length}
                       onResize={(v) => resizeTo('week', Math.max(8, v / weekCols.length))}
-                      lineH={tableH}
+
                       extra={cols[0] ? addColButton(cols[0], 'left') : undefined}
                       extraTop={headH - 1}
                     />
@@ -2540,7 +2553,7 @@ export default function ScheduleTable({
                     <ChevronsRight size={14} strokeWidth={2} />
                   </button>
                 )}
-                {onResize && <ResizeHandle width={wSummary} onResize={(v) => resizeTo('summary', v)} lineH={tableH} />}
+                {onResize && <ResizeHandle width={wSummary} onResize={(v) => resizeTo('summary', v)} />}
               </th>
             ) : null}
             {cols.map((f) => {
@@ -2574,7 +2587,7 @@ export default function ScheduleTable({
                 >
                   {headLabel(f)}
                   {(onResize || onAddColumns) && (
-                    <ResizeHandle width={colW(f)} onResize={onResize ? (v) => resizeTo(f.id, v) : undefined} lineH={tableH} extra={addColButton(f)} />
+                    <ResizeHandle width={colW(f)} onResize={onResize ? (v) => resizeTo(f.id, v) : undefined} extra={addColButton(f)} />
                   )}
                 </th>
               )
@@ -2607,7 +2620,7 @@ export default function ScheduleTable({
                 >
                   {headLabel(f)}
                   {(onResize || onAddColumns) && (
-                    <ResizeHandle width={colW(f)} onResize={onResize ? (v) => resizeTo(f.id, v) : undefined} lineH={subLineH} extra={addColButton(f)} />
+                    <ResizeHandle width={colW(f)} onResize={onResize ? (v) => resizeTo(f.id, v) : undefined} extra={addColButton(f)} />
                   )}
                 </th>
               ))}
@@ -2676,7 +2689,7 @@ export default function ScheduleTable({
                               setRowHeight(v.row.key, null)
                             }}
                             title={rowH ? `행 높이 ${rowH}px · 끌어서 조절 · 더블클릭하면 자동` : '끌어서 행 높이 조절'}
-                            className="group/bd absolute -bottom-[4px] left-0 z-40 h-[8px] w-full cursor-row-resize"
+                            className={`group/bd absolute ${gi === groups.length - 1 && ri === g.rows.length - 1 ? 'bottom-0' : '-bottom-[4px]'} left-0 z-40 h-[8px] w-full cursor-row-resize`}
                           >
                             <span
                               className="pointer-events-none absolute left-0 top-1/2 h-[2px] -translate-y-1/2 bg-accent opacity-0 group-hover/bd:opacity-100"
@@ -2685,7 +2698,7 @@ export default function ScheduleTable({
                             {(canAdd || canSplit) && (
                               <span
                                 title=""
-                                className={`absolute left-full top-1/2 flex -translate-y-1/2 items-center gap-1 py-2 pl-1 pr-2 ${LINE_REVEAL('bd')}`}
+                                className={`absolute left-full ${gi === groups.length - 1 && ri === g.rows.length - 1 ? 'bottom-0' : 'top-1/2 -translate-y-1/2'} flex items-center gap-1 py-2 pl-1 pr-2 ${LINE_REVEAL('bd')}`}
                               >
                                 {canAdd && (
                                   <button
