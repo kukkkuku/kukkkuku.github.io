@@ -51,7 +51,8 @@ function parseBlock(rows: string[][], source: string): HRCardPerson | null {
   if (!name) return null
 
   const levelRaw = valueRight('직급') || valueRight('직위')
-  const level = (LEVEL_OPTIONS as string[]).includes(levelRaw) || /^G[1-9]\d*$/.test(levelRaw) ? (levelRaw as Level) : null
+  const gradeNames: Record<string, Level> = { G4: '대리', G5: '과장' }
+  const level = gradeNames[levelRaw.toUpperCase()] ?? ((LEVEL_OPTIONS as string[]).includes(levelRaw) || /^G[1-9]\d*$/i.test(levelRaw) ? (levelRaw.toUpperCase() as Level) : null)
   const yearsRaw = norm(valueRight('년차') || valueRight('연차'))
   const yearsMatch = yearsRaw.match(/^(\d+)(?:년차|년)?$/)
   const years = yearsMatch ? Number(yearsMatch[1]) : null
