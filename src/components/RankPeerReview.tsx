@@ -22,6 +22,8 @@ import {
 } from '../utils/rankReview'
 import Button from './Button'
 import Spinner from './Spinner'
+import ConfirmDialog from './ConfirmDialog'
+import { activeRankReviews } from '../utils/activeRankReviews'
 import { Download, Upload, X } from 'lucide-react'
 import { icSm } from './ui/icon'
 import Select from './ui/Select'
@@ -30,6 +32,9 @@ export default function RankPeerReview() {
   const { state, dispatch } = useAppState()
   const { currentWorkspace } = useWorkspaces()
   const periodLabel = currentWorkspace ? `${currentWorkspace.evaluationYear} ${currentWorkspace.periodName}` : ''
+  const [deleteTarget, setDeleteTarget] = useState<'all' | { id: string; name: string } | null>(null)
+  const [hideRank, setHideRank] = useState(false)
+  const [hideReason, setHideReason] = useState(false)
   const mode: RankReviewMode = 'simple'
   const activeMembers = state.members.filter((m) => m.active)
   const reviews = state.rankReviews.filter((r) => r.mode === mode)
@@ -92,7 +97,7 @@ export default function RankPeerReview() {
   function openReviewer(id: string) {
     setReviewerId(id)
     setFormErrors([])
-    const existing = state.rankReviews.filter((r) => r.mode === mode && r.reviewerMemberId === id)
+    const existing = activeRankReviews(state.rankReviews, state.members).filter((r) => r.mode === mode && r.reviewerMemberId === id)
     setDraft(existing.map((r) => ({ taskId: r.taskId, targetMemberId: r.targetMemberId, rank: r.rank, reason: r.reason })))
   }
 
@@ -121,7 +126,7 @@ export default function RankPeerReview() {
   }
 
   // ---------- 현황·결과 ----------
-  const submitted = new Set(reviews.map((r) => r.reviewerMemberId))
+  const submitted = new Set(activeRankReviews(reviews, state.members).map((r) => r.reviewerMemberId))
   const expected = activeMembers.filter((m) => rankGroupsFor(m, mode, state).length > 0)
   const summary = useMemo(() => summarizeRanks(state.rankReviews, mode, state), [state, mode])
 
@@ -151,6 +156,9 @@ export default function RankPeerReview() {
                 e.target.value = ''
               }}
             />
+            <Button variant="secondary" size="sm" disabled={busy !== null || reviews.length === 0} onClick={() => setDeleteTarget('all')}>
+              지우고 다시하기
+            </Button>
             <Button variant="secondary" onClick={handleDownload} disabled={busy !== null} size="sm" title="팀원별 엑셀 양식을 ZIP으로 받아 나눠 줍니다">
               <Download {...icSm} />
               엑셀 양식 받기
@@ -222,6 +230,13 @@ export default function RankPeerReview() {
             ))}
           </ul>
         )}
+        {reviewer && submitted.has(reviewer.id) && (
+          <div className="mt-3 flex justify-end">
+            <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => setDeleteTarget({ id: reviewer.id, name: reviewer.name })}>
+              {reviewer.name} 리뷰 삭제
+            </Button>
+          </div>
+        )}
         {reviewer && (
           <RankForm
             reviewer={reviewer}
@@ -235,12 +250,38 @@ export default function RankPeerReview() {
         )}
       </section>
 
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="피어리뷰를 삭제할까요?"
+        message={deleteTarget === 'all'
+          ? `현재 평가의 ${RANK_MODE_LABEL[mode]} 리뷰 ${reviews.length}건을 모두 삭제합니다. 다른 피어리뷰 방식과 과제·팀원 정보는 유지됩니다. 삭제 후 엑셀을 다시 올릴 수 있으며, 삭제는 되돌릴 수 없습니다.`
+          : `${deleteTarget?.name ?? ''}이 작성한 ${RANK_MODE_LABEL[mode]} 리뷰를 삭제합니다. 다른 평가자의 리뷰는 유지됩니다. 삭제는 되돌릴 수 없습니다.`}
+        confirmLabel="리뷰 삭제"
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => {
+          if (deleteTarget === null) return
+          const ids = deleteTarget === 'all' ? [...new Set(reviews.map((r) => r.reviewerMemberId))] : [deleteTarget.id]
+          for (const id of ids) dispatch({ type: 'SET_RANK_REVIEWS', payload: { reviewerMemberId: id, mode, reviews: [] } })
+          setUploads([])
+          setReviewerId('')
+          setDraft([])
+          setFormErrors([])
+          setDeleteTarget(null)
+          toast('리뷰를 삭제했습니다. 엑셀을 다시 올리거나 평가자를 선택해 입력하세요.', 'ok')
+        }}
+      />
       {/* 결과 */}
       <section>
-        <p className="text-[length:calc(14px*var(--ui-fs,1))] font-semibold text-label">피어리뷰 결과 · {RANK_MODE_LABEL[mode]}</p>
-        <p className="mt-0.5 text-xs text-label-2">대상자가 받은 순위의 평균입니다. 낮을수록 동료들이 높게 봤습니다.</p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[length:calc(14px*var(--ui-fs,1))] font-semibold text-label">피어리뷰 결과 · {RANK_MODE_LABEL[mode]}</p>
+          <div className="flex flex-wrap gap-4 text-sm text-label-2">
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={hideRank} onChange={(e) => setHideRank(e.target.checked)} />순위 숨기기</label>
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={hideReason} onChange={(e) => setHideReason(e.target.checked)} />근거 숨기기</label>
+          </div>
+        </div>
+        <p className="mt-0.5 text-xs text-label-2">활성 팀원끼리 받은 순위의 평균입니다. 비활성 팀원은 제외하고 남은 순위를 1위부터 다시 매깁니다. 낮을수록 높은 평가입니다.</p>
         {state.rankReviews.some((r) => r.mode === mode) ? (
-          <SummaryTable rows={summary} mode={mode} />
+          <SummaryTable rows={summary} mode={mode} hideRank={hideRank} hideReason={hideReason} />
         ) : (
           <p className="mt-3 text-[length:calc(14px*var(--ui-fs,1))] text-label-3">아직 받은 리뷰가 없습니다.</p>
         )}
@@ -344,32 +385,34 @@ function RankForm({
   )
 }
 
-function SummaryTable({ rows, mode, compact }: { rows: RankSummaryRow[]; mode: RankReviewMode; compact?: boolean }) {
+function SummaryTable({ rows, mode, compact, hideRank = false, hideReason = false }: { rows: RankSummaryRow[]; mode: RankReviewMode; compact?: boolean; hideRank?: boolean; hideReason?: boolean }) {
   const [open, setOpen] = useState<string | null>(null)
+  const visibleRows = hideRank ? [...rows].sort((a, b) => a.member.name.localeCompare(b.member.name)) : rows
   let place = 0
   return (
     <div className={`${compact ? 'mt-1.5' : 'mt-3'} overflow-x-auto rounded-card border border-separator bg-white`}>
       <table className="w-full min-w-[640px] text-[length:calc(14px*var(--ui-fs,1))]">
         <thead className="bg-subtle text-left">
           <tr>
-            <th className="w-24 whitespace-nowrap px-4 py-2.5 font-semibold">종합순위</th>
+            {!hideRank && <th className="w-24 whitespace-nowrap px-4 py-2.5 font-semibold">종합순위</th>}
             <th className="w-32 px-4 py-2.5 font-semibold">팀원</th>
-            <th className="w-28 px-4 py-2.5 font-semibold">{mode === 'simple' ? '평균순위' : '평균 상대위치'}</th>
+            {!hideRank && <th className="w-28 px-4 py-2.5 font-semibold">{mode === 'simple' ? '평균순위' : '평균 상대위치'}</th>}
             <th className="w-20 px-4 py-2.5 font-semibold">응답 수</th>
-            <th className="px-4 py-2.5 font-semibold">근거</th>
+            {!hideReason && <th className="px-4 py-2.5 font-semibold">근거</th>}
           </tr>
         </thead>
         <tbody>
-          {rows.map((r) => {
+          {visibleRows.map((r) => {
             const has = r.count > 0
             if (has) place += 1
             const expanded = open === r.member.id
-            const shown = expanded ? r.reasons : r.reasons.slice(0, 2)
+            const reasons = hideRank ? [...r.reasons].sort((a, b) => a.reviewer.localeCompare(b.reviewer)) : r.reasons
+            const shown = expanded ? reasons : reasons.slice(0, 2)
             return (
               <tr key={r.member.id} className="border-t border-separator align-top">
-                <td className="px-4 py-2.5 tabular-nums">{has ? place : '-'}</td>
+                {!hideRank && <td className="px-4 py-2.5 tabular-nums">{has ? place : '-'}</td>}
                 <td className="px-4 py-2.5 font-medium">{r.member.name}</td>
-                <td className="px-4 py-2.5 tabular-nums">
+                {!hideRank && <td className="px-4 py-2.5 tabular-nums">
                   {mode === 'simple'
                     ? r.avgRank !== null
                       ? `${r.avgRank.toFixed(1)}위`
@@ -377,9 +420,9 @@ function SummaryTable({ rows, mode, compact }: { rows: RankSummaryRow[]; mode: R
                     : r.avgPercentile !== null
                       ? `${Math.round(r.avgPercentile)}%`
                       : '-'}
-                </td>
+                </td>}
                 <td className="px-4 py-2.5 tabular-nums">{r.count}명</td>
-                <td className="px-4 py-2.5">
+                {!hideReason && <td className="px-4 py-2.5">
                   {!has ? (
                     <span className="text-label-3">아직 받은 리뷰가 없습니다.</span>
                   ) : (
@@ -387,7 +430,7 @@ function SummaryTable({ rows, mode, compact }: { rows: RankSummaryRow[]; mode: R
                       {shown.map((x, i) => (
                         <p key={i} className="text-[length:calc(14px*var(--ui-fs,1))] leading-snug text-label">
                           <span className="font-semibold">
-                            {x.reviewer} · {x.rank}위{x.groupSize ? `/${x.groupSize}` : ''}
+                            {x.reviewer}{!hideRank && <> · {x.rank}위{x.groupSize ? `/${x.groupSize}` : ''}</>}
                             {x.taskName ? ` · ${x.taskName}` : ''}
                           </span>{' '}
                           {x.reason}
@@ -400,7 +443,7 @@ function SummaryTable({ rows, mode, compact }: { rows: RankSummaryRow[]; mode: R
                       )}
                     </div>
                   )}
-                </td>
+                </td>}
               </tr>
             )
           })}

@@ -2,6 +2,7 @@
 // 결과 집계. 두 방식(simple / task)의 차이는 "목록을 어떻게 나누나"뿐이고 나머지는
 // 같다. 모든 순위에는 근거가 있어야 한다.
 
+import { activeRankReviews } from './activeRankReviews'
 import ExcelJS from 'exceljs'
 import JSZip from 'jszip'
 import * as XLSX from 'xlsx'
@@ -284,6 +285,25 @@ export function parseRankWorkbook(buffer: ArrayBuffer, fileName: string, state: 
     result.entries.push({ taskId, targetMemberId: target.id, rank: rank !== null && Number.isFinite(rank) ? rank : null, reason: cellStr(r[cReason]) })
   }
 
+  // 비활성 대상이 남아 있는 기존 엑셀도 원본 순위는 그대로 저장한다.
+  // 현재 활성 대상의 누락은 별도로 검사하고, 집계할 때 순위만 당긴다.
+  if (result.mode === 'simple') {
+    if (!result.reviewer.active) {
+      result.errors.push('비활성 팀원이 작성한 파일입니다. 현재 평가에는 반영하지 않습니다.')
+      return result
+    }
+    const entries = result.entries
+    const targets = entries.map((e) => byId.get(e.targetMemberId)!).filter(Boolean)
+    if (new Set(targets.map((t) => t.id)).size !== targets.length) result.errors.push('대상팀원이 중복되어 있습니다.')
+    if (targets.some((t) => t.id === result.reviewer!.id)) result.errors.push('본인에게 매긴 순위는 반영할 수 없습니다.')
+    result.groups = targets.length ? [{ targets }] : []
+    for (const g of result.groups) result.errors.push(...validateGroup(g, entries))
+    for (const m of state.members.filter((m) => m.active && m.id !== result.reviewer!.id)) {
+      if (!targets.some((t) => t.id === m.id)) result.errors.push(`${m.name}의 순위가 비어 있습니다. 최신 양식을 확인해 주세요.`)
+    }
+    return result
+  }
+
   // 목록은 지금 앱의 과제·참여자 기준으로 다시 만든다(양식을 받은 뒤 바뀌었으면 알려 준다).
   result.groups = rankGroupsFor(result.reviewer, result.mode, state)
   if (result.mode === 'task') {
@@ -313,7 +333,7 @@ function relative(r: RankReview): number | null {
 export function summarizeRanks(reviews: RankReview[], mode: RankReviewMode, state: Pick<AppState, 'members' | 'tasks'>, taskId?: string): RankSummaryRow[] {
   const memberById = new Map(state.members.map((m) => [m.id, m]))
   const taskById = new Map(state.tasks.map((t) => [t.id, t]))
-  const list = reviews.filter((r) => r.mode === mode && (taskId === undefined || r.taskId === taskId))
+  const list = activeRankReviews(reviews, state.members).filter((r) => r.mode === mode && (taskId === undefined || r.taskId === taskId))
   const rows: RankSummaryRow[] = state.members
     .filter((m) => m.active)
     .map((member) => {

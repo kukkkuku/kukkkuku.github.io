@@ -10,6 +10,7 @@
 //  - 과제별 리뷰는 순위로 받은 것만 센다(예전 기여도 리뷰는 참고용, 점수 미반영)
 
 import type { AppState, PeerReview, TaskPeerReview } from '../types'
+import { activeRankReviews } from './activeRankReviews'
 import type { PeerScore } from './calculations'
 
 export function rankToScore(rank: number, size: number): number | null {
@@ -32,9 +33,9 @@ function averageRanks(values: { id: string; v: number }[]): Map<string, number> 
   return out
 }
 
-export function derivedPeerScores(state: Pick<AppState, 'rankReviews' | 'taskPeerReviews' | 'tasks'>): PeerScore[] {
+export function derivedPeerScores(state: Pick<AppState, 'rankReviews' | 'taskPeerReviews' | 'tasks' | 'members'>): PeerScore[] {
   const out: PeerScore[] = []
-  for (const r of state.rankReviews ?? []) {
+  for (const r of activeRankReviews(state.rankReviews ?? [], state.members)) {
     if (r.reviewerMemberId === r.targetMemberId) continue
     const score = rankToScore(r.rank, r.groupSize)
     if (score !== null) out.push({ targetMemberId: r.targetMemberId, score, source: 'rank' })
@@ -61,6 +62,6 @@ export function derivedPeerScores(state: Pick<AppState, 'rankReviews' | 'taskPee
 }
 
 // 점수 계산에 넘기는 피어리뷰 전체(예전 등급 리뷰 + 새 리뷰 변환값)
-export function peerInputsOf(state: Pick<AppState, 'peerReviews' | 'rankReviews' | 'taskPeerReviews' | 'tasks'>): (PeerReview | PeerScore)[] {
+export function peerInputsOf(state: Pick<AppState, 'peerReviews' | 'rankReviews' | 'taskPeerReviews' | 'tasks' | 'members'>): (PeerReview | PeerScore)[] {
   return [...(state.peerReviews ?? []), ...derivedPeerScores(state)]
 }

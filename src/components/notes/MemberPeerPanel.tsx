@@ -1,8 +1,10 @@
 // 면담 화면의 피어리뷰 영역 -- 이 팀원이 동료에게 받은 리뷰(단순 순위 · 과제별 순위/기여도 ·
 // 예전 등급 리뷰)를 근거와 함께 모아 본다. 본인이 본인에게 준 값은 "본인"으로 따로 표시하고
 // 평균에서는 뺀다(점수 반영 규칙과 같음: utils/peerScores.ts).
-import type { AppState } from '../../types'
+import Button from '../Button'
+import type { AppState, PeerReview } from '../../types'
 import { PERFORMANCE_SCORE } from '../../utils/calculations'
+import { activeRankReviews } from '../../utils/activeRankReviews'
 import { derivedPeerScores } from '../../utils/peerScores'
 
 export interface PeerSummary {
@@ -16,7 +18,7 @@ type PeerState = Pick<AppState, 'members' | 'tasks' | 'peerReviews' | 'rankRevie
 
 export function memberPeerSummary(state: PeerState, memberId: string): PeerSummary {
   const legacy = state.peerReviews.filter((r) => r.targetMemberId === memberId && r.reviewerMemberId !== memberId)
-  const ranks = state.rankReviews.filter((r) => r.targetMemberId === memberId && r.reviewerMemberId !== memberId)
+  const ranks = activeRankReviews(state.rankReviews, state.members).filter((r) => r.targetMemberId === memberId && r.reviewerMemberId !== memberId)
   const tasks = state.taskPeerReviews.filter((r) => r.targetMemberId === memberId && r.reviewerMemberId !== memberId)
   const scores = [
     ...legacy.map((r) => PERFORMANCE_SCORE[r.grade]),
@@ -40,11 +42,11 @@ interface Entry {
   reason: string
 }
 
-export default function MemberPeerPanel({ state, memberId }: { state: PeerState; memberId: string }) {
+export default function MemberPeerPanel({ state, memberId, onDeleteLegacy }: { state: PeerState; memberId: string; onDeleteLegacy?: (review: PeerReview) => void }) {
   const nameOf = (id?: string, fallback = '') => state.members.find((m) => m.id === id)?.name ?? fallback
   const summary = memberPeerSummary(state, memberId)
 
-  const simple: Entry[] = state.rankReviews
+  const simple: Entry[] = activeRankReviews(state.rankReviews, state.members)
     .filter((r) => r.targetMemberId === memberId && r.mode === 'simple')
     .map((r) => ({
       key: r.id,
@@ -92,7 +94,12 @@ export default function MemberPeerPanel({ state, memberId }: { state: PeerState;
           {e.reviewer}
           {e.self && ' (본인)'}
         </span>
-        <span className="shrink-0 tabular-nums text-label-2">{e.value}</span>
+        <span className="flex shrink-0 items-center gap-2 tabular-nums text-label-2">
+          {e.value}
+          {onDeleteLegacy && state.peerReviews.some((r) => r.id === e.key) && (
+            <Button variant="danger" size="sm" onClick={() => onDeleteLegacy(state.peerReviews.find((r) => r.id === e.key)!)}>삭제</Button>
+          )}
+        </span>
       </div>
       {e.reason.trim() && <p className="mt-0.5 whitespace-pre-wrap break-words text-[length:calc(14px*var(--ui-fs,1))] text-label-2">{e.reason}</p>}
     </li>

@@ -1,3 +1,4 @@
+import MemberPeerPanel, { memberPeerSummary } from './notes/MemberPeerPanel'
 import { errText } from '../utils/googleError'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { v4 as uuidv4 } from 'uuid'
@@ -6,7 +7,7 @@ import { useMemberDetail } from '../state/MemberDetailContext'
 import { useWorkspaces } from '../state/WorkspaceContext'
 import type { Level, MemberTableConfig, PeerReview, TeamMember } from '../types'
 import { LEVEL_OPTIONS } from '../types'
-import { calcMemberParticipation, GRADE_COLORS } from '../utils/calculations'
+import { calcMemberParticipation } from '../utils/calculations'
 import { calcServiceYearMonth, countFoundingAnniversaries, levelOrdinalOf, readFoundingDay, writeFoundingDay } from '../utils/tenure'
 import { removeUnmatchedAssignees, unmatchedAssigneeSummary } from '../utils/workBoard'
 import { OPEN_TEAM_NOTICE_KEY, useDismissedNotices } from '../utils/dismissedNotices'
@@ -290,11 +291,10 @@ export default function TeamManagement() {
     for (const i of state.workBoard.items) for (const id of i.assigneeIds) m.set(id, (m.get(id) ?? 0) + 1)
     return m
   }, [state.workBoard.items])
-  const peerCount = useMemo(() => {
-    const m = new Map<string, number>()
-    for (const r of state.peerReviews) m.set(r.targetMemberId, (m.get(r.targetMemberId) ?? 0) + 1)
-    return m
-  }, [state.peerReviews])
+  const peerCount = useMemo(
+    () => new Map(state.members.map((m) => [m.id, memberPeerSummary(state, m.id).count])),
+    [state.members, state.peerReviews, state.rankReviews, state.taskPeerReviews, state.tasks],
+  )
 
   const baseColumns: GridColumn[] = [
     { id: 'name', label: '이름', type: 'text', width: 80, system: true },
@@ -699,7 +699,6 @@ export default function TeamManagement() {
     }
   }
 
-  const peerReviewsForViewing = viewingPeerReviewsFor ? state.peerReviews.filter((r) => r.targetMemberId === viewingPeerReviewsFor.id) : []
 
   // 과제관리(시트)에 담당자로 나오지만 팀원 목록에 없는 사람들
   const unmatched = unmatchedAssigneeSummary(state.workBoard)
@@ -1142,7 +1141,7 @@ export default function TeamManagement() {
 
       {viewingPeerReviewsFor && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4">
-          <div className="w-full max-w-sm rounded-[12px] bg-white p-5 shadow-dialog">
+          <div className="w-full max-w-xl rounded-[12px] bg-white p-5 shadow-dialog">
             <div className="flex items-start justify-between gap-4">
               <h3 className="text-[length:calc(15px*var(--ui-fs,1))] font-semibold text-label">{viewingPeerReviewsFor.name}님이 받은 피어리뷰</h3>
               <IconButton onClick={() => setViewingPeerReviewsFor(null)} aria-label="닫기" className="shrink-0">
@@ -1150,21 +1149,7 @@ export default function TeamManagement() {
               </IconButton>
             </div>
             <div className="mt-4 max-h-[60vh] space-y-2 overflow-y-auto">
-              {peerReviewsForViewing.length === 0 ? (
-                <p className="rounded-control bg-black/[0.03] px-4 py-4 text-center text-[length:calc(14px*var(--ui-fs,1))] text-label-2">아직 받은 피어리뷰가 없습니다.</p>
-              ) : (
-                peerReviewsForViewing.map((review) => (
-                  <div key={review.id} className="flex items-center justify-between gap-3 rounded-control border border-separator px-4 py-2">
-                    <span className="text-[length:calc(14px*var(--ui-fs,1))] font-medium text-label">{review.reviewerName}</span>
-                    <div className="flex items-center gap-2">
-                      <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${GRADE_COLORS[review.grade]}`}>{review.grade}</span>
-                      <Button variant="danger" onClick={() => setDeletingPeerReview(review)} size="sm">
-                        삭제
-                      </Button>
-                    </div>
-                  </div>
-                ))
-              )}
+              <MemberPeerPanel state={state} memberId={viewingPeerReviewsFor.id} onDeleteLegacy={setDeletingPeerReview} />
             </div>
           </div>
         </div>
