@@ -13,6 +13,7 @@ import type { MemberTableConfig, GradeDistribution,
   TeamMember,
 } from '../types'
 import { DEFAULT_GRADE_DISTRIBUTION, ALL_IMPORTANCE_OPTIONS, PERFORMANCE_GRADE_OPTIONS } from '../types'
+import { normalizeMemberLevel } from './memberLevel'
 import { migrateWorkBoard } from './workBoard'
 
 const EVALUATION_STATUS_OPTIONS: EvaluationStatus[] = ['evaluating', 'reviewed', 'confirmed']
@@ -46,7 +47,7 @@ function migrateMember(raw: Record<string, unknown>): TeamMember | null {
     id: raw.id,
     name: raw.name,
     active: typeof raw.active === 'boolean' ? raw.active : true,
-    level: typeof raw.level === 'string' ? (raw.level as TeamMember['level']) : '',
+    level: typeof raw.level === 'string' ? (normalizeMemberLevel(raw.level) as TeamMember['level']) : '',
     yearsOfService: typeof raw.yearsOfService === 'number' ? raw.yearsOfService : null,
     role: typeof raw.role === 'string' ? raw.role : '',
     comment: typeof raw.comment === 'string' ? raw.comment : '',

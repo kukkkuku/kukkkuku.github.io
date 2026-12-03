@@ -8,6 +8,7 @@
 import * as XLSX from 'xlsx'
 import type { Level } from '../types'
 import { LEVEL_OPTIONS } from '../types'
+import { normalizeMemberLevel } from './memberLevel'
 
 export interface HRCardPerson {
   name: string
@@ -51,8 +52,8 @@ function parseBlock(rows: string[][], source: string): HRCardPerson | null {
   if (!name) return null
 
   const levelRaw = valueRight('직급') || valueRight('직위')
-  const gradeNames: Record<string, Level> = { G4: '대리', G5: '과장' }
-  const level = gradeNames[levelRaw.toUpperCase()] ?? ((LEVEL_OPTIONS as string[]).includes(levelRaw) || /^G[1-9]\d*$/i.test(levelRaw) ? (levelRaw.toUpperCase() as Level) : null)
+  const normalizedLevel = normalizeMemberLevel(levelRaw)
+  const level = (LEVEL_OPTIONS as string[]).includes(normalizedLevel) || /^G[1-9]\d*$/i.test(normalizedLevel) ? (normalizedLevel.toUpperCase() as Level) : null
   const yearsRaw = norm(valueRight('년차') || valueRight('연차'))
   const yearsMatch = yearsRaw.match(/^(\d+)(?:년차|년)?$/)
   const years = yearsMatch ? Number(yearsMatch[1]) : null
