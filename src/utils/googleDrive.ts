@@ -88,14 +88,30 @@ let gisLoadPromise: Promise<void> | null = null
 export function loadGis(): Promise<void> {
   if (window.google?.accounts?.oauth2) return Promise.resolve()
   if (gisLoadPromise) return gisLoadPromise
-  gisLoadPromise = new Promise((resolve, reject) => {
+  gisLoadPromise = new Promise<void>((resolve, reject) => {
     const script = document.createElement('script')
     script.src = 'https://accounts.google.com/gsi/client'
     script.async = true
     script.defer = true
-    script.onload = () => resolve()
-    script.onerror = () => reject(new Error('Google 로그인 스크립트를 불러오지 못했습니다.'))
+    const fail = () => {
+      window.clearTimeout(timeout)
+      script.onload = null
+      script.onerror = null
+      script.remove()
+      reject(new Error('Google 로그인 스크립트를 불러오지 못했습니다. 인터넷 연결을 확인한 뒤 다시 로그인해 주세요.'))
+    }
+    const timeout = window.setTimeout(fail, 20_000)
+    script.onload = () => {
+      if (!window.google?.accounts?.oauth2) return fail()
+      window.clearTimeout(timeout)
+      resolve()
+    }
+    script.onerror = fail
     document.head.appendChild(script)
+  }).catch((error) => {
+    // 실패한 Promise를 계속 재사용하면 재로그인 버튼으로도 복구되지 않는다.
+    gisLoadPromise = null
+    throw error
   })
   return gisLoadPromise
 }
