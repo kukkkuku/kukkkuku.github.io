@@ -5,7 +5,7 @@ export type Importance = '과제' | '일반' | '일상' | '중점' | '핵심' | 
 export type PerformanceGrade = 'S' | 'A' | 'B' | 'C' | 'D'
 export type Workload = '대' | '중' | '소'
 export type EvaluationGrade = 'S' | 'A' | 'B' | 'C' | 'D'
-export type Level = '사원' | '대리' | '과장' | '차장' | '부장'
+export type Level = '사원' | '대리' | '과장' | '차장' | '부장' | `G${number}`
 
 export interface Task {
   id: string

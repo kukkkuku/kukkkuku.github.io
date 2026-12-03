@@ -34,6 +34,10 @@ function diff(person: HRCardPerson, m: TeamMember | null): { changes: Change[]; 
     changes.push({ label: '직급', from: cur.level || '-', to: person.level })
     patch.level = person.level
   }
+  if (person.levelYears !== null && person.levelYears !== (cur.levelYearsManual ?? null)) {
+    changes.push({ label: '직급 연차', from: cur.levelYearsManual != null ? `${cur.levelYearsManual}년차` : '-', to: `${person.levelYears}년차` })
+    patch.levelYearsManual = person.levelYears
+  }
   if (person.hireDate && person.hireDate !== (cur.hireDate ?? null)) {
     changes.push({ label: '입사일', from: cur.hireDate || '-', to: person.hireDate })
     patch.hireDate = person.hireDate
@@ -141,7 +145,7 @@ export default function HRCardImportModal({
           <div>
             <h3 className="text-[length:calc(15px*var(--ui-fs,1))] font-semibold text-label">인사기록카드로 팀원 정보 맞추기</h3>
             <p className="mt-1 text-[length:calc(14px*var(--ui-fs,1))] text-label-2">
-              종합 인사기록카드에서 직위·입사일·최종승진일·소속을 읽어, 이름이 같은 팀원에게 적용합니다.
+              종합 인사기록카드에서 직급(직위)·년 차·입사일·최종승진일·소속을 읽어, 이름이 같은 팀원에게 적용합니다.
               <br />
               주민번호·연락처·주소·가족 등 다른 정보는 읽지도 저장하지도 않습니다.
             </p>

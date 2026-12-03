@@ -302,7 +302,7 @@ export default function TeamManagement() {
     { id: 'email', label: 'Gmail', type: 'text', width: 132, system: true },
     { id: 'hireDate', label: '입사일', type: 'date', width: 100, system: true },
     { id: 'service', label: '근속', type: 'text', width: 100, system: true },
-    { id: 'level', label: '직급', type: 'select', width: 66, system: true, picker: { options: LEVEL_OPTIONS, tone: () => 'bg-black/[0.05] text-label' } },
+    { id: 'level', label: '직급', type: 'select', width: 66, system: true, picker: { options: [...new Set([...LEVEL_OPTIONS, ...state.members.map((m) => m.level).filter(Boolean)])], tone: () => 'bg-black/[0.05] text-label' } },
     { id: 'currentLevelSince', label: '직급 발령일', type: 'date', width: 100, system: true },
     { id: 'levelTenure', label: '직급 연차', type: 'text', width: 74, system: true },
     { id: 'role', label: '역할', type: 'text', width: 64, system: true },
@@ -456,7 +456,7 @@ export default function TeamManagement() {
           break
         }
         case 'level':
-          if (!v || LEVEL_OPTIONS.includes(v as Level)) m.level = v as Level | ''
+          if (!v || LEVEL_OPTIONS.includes(v as Level) || /^G[1-9]\d*$/.test(v)) m.level = v as Level | ''
           else problems.push(`직급 '${v}'은(는) 없는 값입니다`)
           break
         // 근속 · 직급 연차: 자동 값 그대로면 바꾸지 않고, 비우면 다시 자동

@@ -13,6 +13,7 @@ export interface HRCardPerson {
   name: string
   level: Level | null
   levelRaw: string
+  levelYears: number | null
   hireDate: string | null
   currentLevelSince: string | null
   team: string | null
@@ -49,8 +50,12 @@ function parseBlock(rows: string[][], source: string): HRCardPerson | null {
   const name = rows[idAt.r].slice(0, idAt.c).map((x) => String(x).trim()).find(Boolean) ?? ''
   if (!name) return null
 
-  const levelRaw = valueRight('직위')
-  const level = (LEVEL_OPTIONS as string[]).includes(levelRaw) ? (levelRaw as Level) : null
+  const levelRaw = valueRight('직급') || valueRight('직위')
+  const level = (LEVEL_OPTIONS as string[]).includes(levelRaw) || /^G[1-9]\d*$/.test(levelRaw) ? (levelRaw as Level) : null
+  const yearsRaw = norm(valueRight('년차') || valueRight('연차'))
+  const yearsMatch = yearsRaw.match(/^(\d+)(?:년차|년)?$/)
+  const years = yearsMatch ? Number(yearsMatch[1]) : null
+  const levelYears = years !== null && years >= 1 && years <= 60 ? years : null
 
   // 담당팀: 발령사항 표의 가장 최근(첫) 줄 소속
   let team: string | null = null
@@ -71,6 +76,7 @@ function parseBlock(rows: string[][], source: string): HRCardPerson | null {
     name,
     level,
     levelRaw,
+    levelYears,
     hireDate: toIsoDate(valueRight('당사입사')),
     currentLevelSince: toIsoDate(valueRight('최종승진일')),
     team,
