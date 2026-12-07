@@ -7,7 +7,7 @@
 //   착수 계획 = 착수 계획 주(회색 S · 회색 시작)가 기준 주 이전 / 착수 실적 = 착수(분홍 S · 분홍 시작)가 기준 주 이전
 //   완료 계획 = 완료 계획 주(F · 회색 끝)가 기준 주 이전 / 완료 실적 = 완료(분홍 완)가 기준 주 이전
 //   현재 진행중 = 착수했고 아직 완료 안 함
-//   일반업무 실적(합산) = 같은 실에서 [중점]이 아닌 구분의 완료 실적 -- 그 중점과제의 주 담당팀 과제만(자동, 고칠 수 있음)
+//   일반업무 실적 = 해당 구분(L2) 안에서 분류가 일반이고 기준 주까지 완료된 업무
 // 숫자 칸은 더블클릭으로 고칠 수 있다(팀장이 맞춤 · 이 브라우저에 기억). 우클릭: 과제 목록 · 자동값으로.
 // 구글시트에 저장: 같은 파일의 「YYYY 진척률」 탭에 모든 표를 위아래로(없으면 탭을 만들고, 있으면 내용을 바꾼다 · rateExport).
 // 다운로드: PPT(탭마다 한 장 · 미리보기에서 고르기) · 엑셀(표마다 시트 한 장).
@@ -128,15 +128,21 @@ export default function ProgressRate({ data, drafts, l1s, asOfDefault }: { data:
       return c
     }
     const silOf = (r: ProgressRow) => (r.h ?? '').replace(/\s+/g, ' ').trim() || r.l1
-    const teamOf = (r: ProgressRow) => effectiveField(r, r.isNew ? undefined : drafts.edits[r.key], 'team').trim()
+    const isGeneral = (r: ProgressRow) => effectiveField(r, r.isNew ? undefined : drafts.edits[r.key], 'category').trim() === '일반'
     // 실 → 구분(L2) 줄(시트 순서 그대로)
     const sils: string[] = []
     const groups: { sil: string; l1: string; l2: string; tag: string | null; rows: ProgressRow[]; t: Tasks }[] = []
     for (const r of rows) {
       const sil = silOf(r)
       if (!sils.includes(sil)) sils.push(sil)
-      const last = groups[groups.length - 1]
-      const c = countRow(r)
+      const last = groups.find((g) => g.sil === sil && g.l1 === r.l1 && g.l2 === r.l2 && g.tag === r.l2Tag)
+      let c = countRow(r)
+      if (isGeneral(r)) {
+        const completed = c.endDone
+        // 중점 구분의 일반 업무는 과제 계획·완료 건수에 섞지 않는다.
+        if ((r.l2Tag ?? '').includes('중점')) c = emptyTasks()
+        c.general = completed
+      }
       if (last && last.sil === sil && last.l1 === r.l1 && last.l2 === r.l2 && last.tag === r.l2Tag) {
         last.rows.push(r)
         last.t = mergeTasks(last.t, c)
@@ -150,23 +156,11 @@ export default function ProgressRate({ data, drafts, l1s, asOfDefault }: { data:
       tasks: list.reduce((a, r) => mergeTasks(a, r.tasks), emptyTasks()),
     })
 
-    // 합산: 중점과제 + 일반업무 실적(같은 실의 일반 구분 완료 중 그 중점과제 주 담당팀 과제 -- 한 과제는 한 중점과제에만)
+    // 합산: 해당 구분 안의 과제와 일반업무만 집계한다. 담당팀으로 다른 구분을 연결하지 않는다.
     const focus = groups.filter(isFocus)
-    const usedGeneral = new Set<string>()
-    const sumRows: RateRow[] = focus.map((g, i) => {
-      const teams = new Map<string, number>()
-      for (const r of g.rows) {
-        const t = teamOf(r)
-        if (t) teams.set(t, (teams.get(t) ?? 0) + 1)
-      }
-      const main = [...teams].sort((a, b) => b[1] - a[1])[0]?.[0]
-      const general = groups
-        .filter((x) => x.sil === g.sil && !isFocus(x))
-        .flatMap((x) => x.t.endDone)
-        .filter((r) => main && teamOf(r) === main && !usedGeneral.has(r.key))
-      general.forEach((r) => usedGeneral.add(r.key))
-      return { id: `f:${g.l1}␟${g.l2}`, label: `${i + 1}. ${g.l2}`, tasks: { ...g.t, general } }
-    })
+    const sumRows: RateRow[] = focus.map((g, i) => ({
+      id: `f:${g.l1}␟${g.l2}`, label: `${i + 1}. ${g.l2}`, tasks: g.t,
+    }))
     const out: RateTable[] = [{ key: 'sum', title: '합산', firstHead: '중점과제 구분', rows: [...sumRows, total(sumRows, 'total', '계')], general: true }]
     for (const sil of sils) {
       const list: RateRow[] = groups
