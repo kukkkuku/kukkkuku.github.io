@@ -1,3 +1,5 @@
+import { progressChanges, type ProgressChange } from '../../utils/progressChanges'
+import ProgressChangesDialog from './ProgressChangesDialog'
 // 과제 입력 › 추진현황 -- 구글시트 「YYYY 추진현황」 탭을 통째로 읽어 L1마다 탭을 만들고,
 // 탭마다 일정표(구분=L2, 항목=L3, 월·주 칸)를 시트와 같은 색으로 그린다.
 // 입력한 칸은 "구글시트에 저장"으로 시트의 같은 칸(글자 + 배경색)에 쓴다.
@@ -262,6 +264,8 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
   const [tableBoxRef, tableBoxH] = useFitHeight(13)
   const initial = useMemo(() => loadProgress(), [])
   const [data, setData] = useState<ProgressData | null>(initial.data)
+  const [reloadChanges, setReloadChanges] = useState<ProgressChange[] | null>(null)
+  const [changesOpen, setChangesOpen] = useState(false)
   const [drafts, setDrafts] = useState<Drafts>(initial.drafts)
   const edits = drafts.edits
   const [openKey, setOpenKey] = useState<string | null>(null)
@@ -612,7 +616,18 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
     }
   }
 
-  function accept(next: ProgressData) {
+  function accept(next: ProgressData, compare = false, showChanges = true) {
+    const previous = dataRef.current
+    const sameSource = previous && !previous.local && previous.spreadsheetId === next.spreadsheetId && previous.tabTitle === next.tabTitle
+    if (!sameSource) {
+      setReloadChanges(null)
+      setChangesOpen(false)
+    } else if (compare && previous) {
+      const changes = progressChanges(previous, next)
+      setReloadChanges(changes)
+      setChangesOpen(showChanges && changes.length > 0)
+      if (showChanges && !changes.length) toast('시트에서 달라진 내용이 없습니다.', 'info')
+    }
     // 시트 이름을 기억해 두면 다음에 "「파일 › 탭」 시트로 연결할까요?"로 바로 보여 준다
     if (!next.local && next.spreadsheetId && next.fileTitle) writeSheetMeta(next.spreadsheetId, next.fileTitle, next.tabTitle)
     parkLocal()
@@ -1148,7 +1163,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
         if (sheetSig(fresh) === sheetSig(cur)) return setConfirmedAt(Date.now())
         const typing = document.activeElement?.matches('input, textarea, [contenteditable="true"]')
         if (countDrafts(draftsRef.current) === 0 && !typing) {
-          accept(fresh)
+          accept(fresh, true, false)
           markSynced()
           setMessage(`다른 팀원이 저장한 새 내용을 받았습니다 (${new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })})`)
         } else setRemote(fresh)
@@ -1244,7 +1259,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
           moved = cur.data.tabTitle
         }
       }
-      accept(await readFromSheet(link.spreadsheetId, now.getFullYear(), readActiveTab() ?? undefined))
+      accept(await readFromSheet(link.spreadsheetId, now.getFullYear(), readActiveTab() ?? undefined), true)
       markSynced()
       if (moved)
         setMessage(
@@ -2202,7 +2217,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
       }))
     )
       return
-    accept(remote)
+    accept(remote, true)
     markSynced()
   }
   const excelButton = (
@@ -2559,6 +2574,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
                 </button>
               </span>
             )}
+            {reloadChanges !== null && <Button variant="ghost" size="sm" onClick={() => setChangesOpen(true)}>변경 내역 {reloadChanges.length}건</Button>}
             <span className="flex shrink-0 items-center gap-1.5">
               {state === 'unsaved' || state === 'unsavable' ? (
                 <>
@@ -2620,6 +2636,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
 
   return (
     <div>
+      {changesOpen && reloadChanges !== null && <ProgressChangesDialog changes={reloadChanges} onClose={() => setChangesOpen(false)} />}
       <MenuSlot>
         <YearSwitcher
           title={data.local ? `local:${data.tabTitle}` : data.tabTitle}
