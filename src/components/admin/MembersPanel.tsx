@@ -9,7 +9,8 @@ import { createPortal } from 'react-dom'
 import Button from '../Button'
 import Spinner from '../Spinner'
 import ConfirmDialog from '../ConfirmDialog'
-import { icSm } from '../ui/icon'
+import { ic, icSm, ListChevronsDownUp, ListChevronsUpDown } from '../ui/icon'
+import IconButton from '../IconButton'
 import { isEmail, parseInviteText, parseInviteWorkbook, type InviteEntry } from '../../utils/adminInvite'
 import { PENDING_SUFFIX, type SheetShare, isPendingEmail, pendingDuplicates, withoutPendingDuplicates, newPendingEmail, ROLE_WORD, type AccessRole, type ContactMode, contactModeOf, setAccessSetting, accessSheetUrl, taskSheetOf, updateUsers, type AccessData, type AccessUser } from '../../utils/accessSheet'
 import { withGoogleAccount } from '../../utils/googleDrive'
@@ -906,12 +907,12 @@ export default function MembersPanel({
         {/* 접어도 관리자와 팀장은 남겨 팀별 책임자를 바로 확인한다. */}
         {scope === 'all' && teamGroups.length > 0 && (
           <>
-            <Button variant="ghost" size="sm" disabled={allFolded} onClick={() => setFolded(new Set(teamGroups.map((g) => g.key)))} title="팀원 행을 숨기고 팀장만 표시">
-              모두 접기
-            </Button>
-            <Button variant="ghost" size="sm" disabled={!anyFolded} onClick={() => setFolded(new Set())}>
-              모두 펴기
-            </Button>
+            <IconButton disabled={allFolded} onClick={() => setFolded(new Set(teamGroups.map((g) => g.key)))} title="모두 접기 · 팀장만 표시" aria-label="모두 접기">
+              <ListChevronsDownUp {...ic} />
+            </IconButton>
+            <IconButton disabled={!anyFolded} onClick={() => setFolded(new Set())} title="모두 펴기" aria-label="모두 펴기">
+              <ListChevronsUpDown {...ic} />
+            </IconButton>
           </>
         )}
         {teamList.length > 1 && (
