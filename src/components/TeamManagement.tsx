@@ -26,7 +26,7 @@ import Select from './ui/Select'
 import { ic, icLg, icSm } from './ui/icon'
 import { isPendingEmail, parseHandoverTasks, readHandovers, updateUsers, writeHandover, type AccessUser, type Handover } from '../utils/accessSheet'
 import { useAccessData } from '../hooks/useAccessData'
-import { addRosterSkip, movedMembersOf, movedSig, normalizeGmail, readRosterSkip, rosterChanges, rosterMissing, rosterUserOf, unmatchedSig } from '../utils/teamRoster'
+import { addRosterSkip, movedMembersOf, movedSig, normalizeGmail, readRosterSkip, rosterChanges, rosterMissing, rosterUserOf, syncRosterEmails, unmatchedSig } from '../utils/teamRoster'
 import TeamInviteDialog from './TeamInviteDialog'
 import { hasSheetsTokenNow } from '../utils/sheetSources'
 import { getConnectedEmail } from '../utils/googleDrive'
@@ -112,19 +112,20 @@ export default function TeamManagement() {
   // 명단 → 이 표: 우리 팀 명단에 있는데 이 평가에 없는 사람을 넣는다(이 평가에서 지운 사람은 빼고)
   useEffect(() => {
     if (!access || !me || !wsId) return
+    const synced = syncRosterEmails(access, state.members, teamName, me)
     const seen = new Set<string>()
-    const miss = rosterMissing(access, state.members, teamName, me, readRosterSkip(wsId)).filter((u) => {
+    const miss = rosterMissing(access, synced, teamName, me, readRosterSkip(wsId)).filter((u) => {
       const k = u.name.trim() || u.email
       if (seen.has(k)) return false
       seen.add(k)
       return true
     })
-    if (!miss.length) return
+    if (!miss.length && synced === state.members) return
     const added = miss.map((u) => ({ ...blankMember(u.name.trim() || u.email.split('@')[0]), email: isPendingEmail(u.email) ? undefined : u.email }))
-    dispatch({ type: 'IMPORT_MEMBERS', payload: [...state.members, ...added] })
-    toast(`팀원 명단에 있는 ${added.map((m) => m.name).join(', ')}님을 이 평가에 넣었습니다. 평가하지 않을 사람은 행을 지우면 됩니다.`)
+    dispatch({ type: 'IMPORT_MEMBERS', payload: [...synced, ...added] })
+    if (added.length) toast(`팀원 명단에 있는 ${added.map((m) => m.name).join(', ')}님을 이 평가에 넣었습니다. 평가하지 않을 사람은 행을 지우면 됩니다.`)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [access, wsId, teamName])
+  }, [access, wsId, teamName, me, state.members])
   // 이 표 → 명단: 이름 · Gmail을 고치면 잠시 뒤 명단에도(초대 메일 · 로그인에 쓰임).
   // 뒤에서는 권한이 이미 있을 때만 조용히 저장하고, 없으면 로그인 창 대신 「팀원 명단 저장」 버튼 하나만 보여 준다(누를 때 한 번 로그인).
   const syncFailed = useRef(false)

@@ -4,6 +4,7 @@
 // 같은 사람인지: Gmail이 양쪽에 있으면 Gmail, 아니면 이름.
 import type { TeamMember } from '../types'
 import { isPendingEmail, newPendingEmail, type AccessData, type AccessUser } from './accessSheet'
+import { sameTeam } from './memberTeam'
 
 const norm = (s: string | undefined | null) => (s ?? '').trim()
 const mail = (s: string | undefined | null) => norm(s).toLowerCase()
@@ -15,6 +16,28 @@ export function normalizeGmail(v: string): string {
   const t = v.trim().toLowerCase()
   if (!t) return ''
   return t.includes('@') ? t : `${t}@gmail.com`
+}
+
+// 이미 평가에 있는 사람의 빈 Gmail을 권한 시트에서 채운다(팀장 포함).
+// 같은 팀·같은 이름의 계정이 여러 개면 임의 연결하지 않고, 입력된 메일은 보존한다.
+export function syncRosterEmails(access: AccessData, members: TeamMember[], teamName: string, me: string): TeamMember[] {
+  let changed = false
+  const next = members.map((m) => {
+    if (mail(m.email) && !isPendingEmail(mail(m.email))) return m
+    const name = norm(m.name)
+    const team = norm(m.team) || norm(teamName)
+    if (!name || !team) return m
+    const candidates = access.users.filter((u) =>
+      norm(u.name) === name &&
+      (u.team ? sameTeam(u.team, team) : u.addedBy === me) &&
+      u.email.includes('@') && !isPendingEmail(u.email),
+    )
+    const emails = [...new Set(candidates.map((u) => mail(u.email)))]
+    if (emails.length !== 1) return m
+    changed = true
+    return { ...m, email: emails[0] }
+  })
+  return changed ? next : members
 }
 
 // 우리 팀 명단: 팀 칸이 이 평가의 팀 이름이거나, 팀이 비었으면 내가 추가한 팀원.
