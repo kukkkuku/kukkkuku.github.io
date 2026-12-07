@@ -67,7 +67,7 @@ function MailPreview({ html, onBody, maxH }: { html: string; onBody: (v: string)
     if (msg) {
       msg.contentEditable = 'true'
       msg.spellcheck = false
-      const idle = { outline: '1.5px dashed #66A1FF', outlineOffset: '6px', borderRadius: '8px', cursor: 'text' }
+      const idle = { outline: 'none', outlineOffset: '6px', borderRadius: '8px', cursor: 'text' }
       Object.assign(msg.style, idle)
       msg.addEventListener('focus', () => (msg.style.outline = '2px solid #F26B1D'))
       msg.addEventListener('blur', () => (msg.style.outline = idle.outline))
@@ -267,7 +267,7 @@ export default function TeamInviteDialog({
       false,
     )
 
-  const edit = 'rounded-[10px] border border-dashed border-[#66A1FF] bg-white outline-none transition-colors focus:border-solid focus:border-accent'
+  const edit = 'rounded-[10px] border border-separator bg-white outline-none transition-colors focus:border-accent'
 
   return shell(
     heading,
