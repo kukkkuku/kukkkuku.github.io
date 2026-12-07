@@ -19,7 +19,6 @@ import { useWorkspaces, workspaceStateKey } from '../../state/WorkspaceContext'
 import type { TeamMember } from '../../types'
 import { renameEvalTeam } from '../../utils/teamRename'
 import TeamInviteDialog from '../TeamInviteDialog'
-import Segmented from '../ui/Segmented'
 import Select from '../ui/Select'
 import Modal from '../ui/Modal'
 import AccessSheetStrip from './AccessSheetStrip'
@@ -111,13 +110,9 @@ export default function MembersPanel({
     )
   }
   const [query, setQuery] = useState('')
-  // 권한 설정: 역할로 골라 보기('' = 전체)
-  // 권한 설정 보기: 팀별(관리자 + 팀마다 팀장 · 팀원) | 팀장만(관리자 · 팀장)
-  const [view, setView] = useState<'team' | 'leaders'>('team')
-  const rolePick: AccessRole | '' = scope === 'all' && view === 'leaders' ? 'leader' : ''
-  const roleRows = scope === 'all' && view === 'leaders' ? rows.filter((u) => u.role !== 'member') : rows
-  // 관리자 · 팀장만 보는 중(예전 「팀장」 탭과 같음): 추가 기본 역할 팀장, 「추가한 사람」 칸 없음
-  const leaderView = scope === 'leaders' || (scope === 'all' && view === 'leaders')
+  // 팀장과 팀원을 팀별 한 명단에서 함께 관리한다.
+  const roleRows = rows
+  const leaderView = scope === 'leaders'
   // 팀별로 골라 보기('' = 전체, NO_TEAM = 팀 없음)
   const NO_TEAM = '\u0000'
   const [teamPick, setTeamPick] = useState('')
@@ -191,10 +186,6 @@ export default function MembersPanel({
   const [pasteText, setPasteText] = useState('')
   const [team, setTeam] = useState(defaultTeam)
   const [addRole, setAddRole] = useState<AccessRole>(scope === 'leaders' ? 'leader' : 'member') // 관리자만 고름(팀장이 추가하면 늘 팀원)
-  // 권한 설정에서 역할을 골라 보는 중이면 추가할 사람의 역할도 그것으로
-  useEffect(() => {
-    if (scope === 'all') setAddRole(rolePick || 'member')
-  }, [scope, rolePick])
   const fileRef = useRef<HTMLInputElement>(null)
   // ---- 추진현황(실적관리 시트) 담당자에서 가져오기: 담당팀이 이 팀인 과제의 담당자 중 명단에 없는 사람(이름만 -- Gmail은 표에서)
   const [fromTasks, setFromTasks] = useState(false)
@@ -502,14 +493,6 @@ export default function MembersPanel({
     if (scope !== 'all') return [{ key: 'all', title: '', rows: shown }]
     const byName = (a: AccessUser, b: AccessUser) => ROLE_ORDER[a.role] - ROLE_ORDER[b.role] || (a.name || a.email).localeCompare(b.name || b.email, 'ko')
     const admins = shown.filter((u) => u.role === 'admin').sort(byName)
-    if (view === 'leaders') {
-      // 팀장만: 관리자 · 팀장(팀 순)
-      const leads = shown.filter((u) => u.role === 'leader').sort((a, b) => (a.team || '\uffff').localeCompare(b.team || '\uffff', 'ko') || byName(a, b))
-      return [
-        ...(admins.length ? [{ key: 'admin', title: '관리자', rows: admins }] : []),
-        ...(leads.length ? [{ key: 'leader', title: '팀장', sub: `${new Set(leads.map((u) => u.team.trim()).filter(Boolean)).size}개 팀`, rows: leads }] : []),
-      ]
-    }
     const rest = shown.filter((u) => u.role !== 'admin')
     const teams = Array.from(new Set(rest.map((u) => u.team.trim()).filter(Boolean))).sort((a, b) => a.localeCompare(b, 'ko'))
     const out: { key: string; title: string; sub?: string; rows: AccessUser[] }[] = []
@@ -915,25 +898,9 @@ export default function MembersPanel({
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="primary" onClick={() => setAddOpen(!addOpen)} disabled={busy}>
           <Plus {...icSm} />
-          {scope === 'all' ? (view === 'leaders' ? '팀장 추가' : '사람 추가') : scope === 'leaders' ? '팀장 추가' : '팀원 추가'}
+          {scope === 'all' ? '사람 추가' : scope === 'leaders' ? '팀장 추가' : '팀원 추가'}
         </Button>
-        {scope === 'all' && (
-          <Segmented
-            items={[
-              { key: 'team' as const, label: <span className="flex items-center gap-1">팀별 보기<span className="tabular-nums text-label-3">{rows.length}</span></span> },
-              {
-                key: 'leaders' as const,
-                label: <span className="flex items-center gap-1">팀장만 보기<span className="tabular-nums text-label-3">{rows.filter((u) => u.role !== 'member').length}</span></span>,
-              },
-            ]}
-            value={view}
-            onChange={(k) => {
-              setView(k)
-              setTeamPick('')
-              setSel(new Set())
-            }}
-          />
-        )}
+        {scope === 'all' && <span className="px-2 text-sm text-label-2">팀별 명단 · {rows.length}명</span>}
         {/* 묶음 모두 접기 · 펴기(펼친 게 있으면 접기, 다 접혀 있으면 펴기) */}
         {scope === 'all' && grouped.length > 1 && (
           <IconButton
