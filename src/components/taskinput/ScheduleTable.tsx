@@ -838,6 +838,7 @@ function FilterPopover({
 }
 
 export default function ScheduleTable({
+  changedRows,
   weekCols,
   rows,
   editing,
@@ -902,6 +903,7 @@ export default function ScheduleTable({
 }: {
   weekCols: WeekColumn[]
   rows: ScheduleRowView[]
+  changedRows?: ReadonlySet<string>
   editing: boolean
   currentKey: string | null
   onPaint: (row: ProgressRow, weekKey: string, click: boolean) => void // click = 누른 칸(끌기 중이면 false)
@@ -2648,7 +2650,7 @@ export default function ScheduleTable({
                     key={v.row.key}
                     data-row={v.row.key}
                     style={{ ...(rowH ? { height: rowH } : srcHeights && v.row.height ? { height: v.row.height } : {}) }}
-                    className={`group/row ${rowBg} leading-snug ${v.deleted ? 'opacity-40' : ''} ${drag?.key === v.row.key ? 'opacity-50' : ''} ${
+                    className={`group/row ${changedRows?.has(v.row.key) ? 'pb-sheet-changed' : ''} ${rowBg} leading-snug ${v.deleted ? 'opacity-40' : ''} ${drag?.key === v.row.key ? 'opacity-50' : ''} ${
                       isRowSel(v.row.key)
                         ? `pb-row-sel ${(allSelected ? ri2 === 0 : rowRange && ri2 === rowRange.r1) ? 'pb-row-top' : ''} ${(allSelected ? ri2 === rows.length - 1 : rowRange && ri2 === rowRange.r2) ? 'pb-row-bottom' : ''}`
                         : ''

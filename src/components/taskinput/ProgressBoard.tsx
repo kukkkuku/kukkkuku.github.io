@@ -624,8 +624,8 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
       setChangesOpen(false)
     } else if (compare && previous) {
       const changes = progressChanges(previous, next)
-      setReloadChanges(changes)
-      setChangesOpen(showChanges && changes.length > 0)
+      if (changes.length) setReloadChanges(changes)
+      setChangesOpen(false)
       if (showChanges && !changes.length) toast('시트에서 달라진 내용이 없습니다.', 'info')
     }
     // 시트 이름을 기억해 두면 다음에 "「파일 › 탭」 시트로 연결할까요?"로 바로 보여 준다
@@ -2281,6 +2281,8 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
   )
 
   // 위 줄(모든 보기 공통): 보기 전환 │ 그룹(L1) 탭 │ (구글시트 보기일 때) 구글 도구 모음 · 새로고침 · 새 창
+  const changedRows = new Set(reloadChanges?.flatMap((c) => c.rowKeys ?? []) ?? [])
+  const changedTabs = new Set(reloadChanges?.flatMap((c) => c.tabs ?? []) ?? [])
   const dockBar = (
     <div className="-mx-6 -mt-5 flex h-[38px] items-center gap-2 rounded-t-panel [background:var(--tabbar-bg,rgb(0_0_0/0.04))] px-4 text-[length:calc(13px*var(--ui-fs,1))] lg:-mx-8">
       {!(editing && boardView === 'table') && viewSwitchEl}
@@ -2319,6 +2321,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
                 {newOf.length > 0 && rowsOf.length === 0 && (
                   <span className="shrink-0 rounded-[3px] bg-accent px-1 text-[10px] font-bold text-white">새</span>
                 )}
+                {changedTabs.has(name) && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-red-500" title="시트에서 변경된 내용 있음" aria-label="시트에서 변경된 내용 있음" />}
                 <span className={`min-w-0 truncate break-all ${gone ? 'text-label-3 line-through' : ''}`}>{name === NO_L1 ? 'L1 없음' : name}</span>
                 {/* 과제 수: 저장 안 한 변경이 있으면 오른쪽 위 주황 점, 과제가 늘거나 줄었으면 숫자도 주황 */}
                 {!tabsCompact ? (
@@ -2574,7 +2577,10 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
                 </button>
               </span>
             )}
-            {reloadChanges !== null && <Button variant="ghost" size="sm" onClick={() => setChangesOpen(true)}>변경 내역 {reloadChanges.length}건</Button>}
+            {reloadChanges !== null && <>
+              <Button variant="ghost" size="sm" onClick={() => setChangesOpen(true)}>변경 내역 {reloadChanges.length}건</Button>
+              {reloadChanges.length > 0 && <Button variant="ghost" size="sm" onClick={() => { setReloadChanges(null); setChangesOpen(false) }} title="행의 빨간 테두리와 탭의 빨간 점을 지웁니다">변경 확인 완료</Button>}
+            </>}
             <span className="flex shrink-0 items-center gap-1.5">
               {state === 'unsaved' || state === 'unsavable' ? (
                 <>
@@ -3054,6 +3060,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
             <ScheduleTable
               weekCols={weekCols}
               rows={views}
+              changedRows={changedRows}
               editing={editing}
               currentKey={currentKey}
               onPaint={paintCell}
