@@ -9,8 +9,7 @@ import { createPortal } from 'react-dom'
 import Button from '../Button'
 import Spinner from '../Spinner'
 import ConfirmDialog from '../ConfirmDialog'
-import { ic, icSm, ListChevronsDownUp, ListChevronsUpDown } from '../ui/icon'
-import IconButton from '../IconButton'
+import { icSm } from '../ui/icon'
 import { isEmail, parseInviteText, parseInviteWorkbook, type InviteEntry } from '../../utils/adminInvite'
 import { PENDING_SUFFIX, type SheetShare, isPendingEmail, pendingDuplicates, withoutPendingDuplicates, newPendingEmail, ROLE_WORD, type AccessRole, type ContactMode, contactModeOf, setAccessSetting, accessSheetUrl, taskSheetOf, updateUsers, type AccessData, type AccessUser } from '../../utils/accessSheet'
 import { withGoogleAccount } from '../../utils/googleDrive'
@@ -581,7 +580,10 @@ export default function MembersPanel({
 
   // 묶음 접기(권한 설정) · 묶음 전체 고르기
   const [folded, setFolded] = useState<Set<string>>(new Set())
-  const allFolded = grouped.length > 0 && grouped.every((g) => folded.has(g.key))
+  const teamGroups = grouped.filter((g) => g.key !== 'admin')
+  const allFolded = teamGroups.length > 0 && teamGroups.every((g) => folded.has(g.key))
+  const anyFolded = teamGroups.some((g) => folded.has(g.key))
+  const rowsOfGroup = (g: (typeof grouped)[number]) => g.key !== 'admin' && folded.has(g.key) ? g.rows.filter((u) => u.role === 'leader') : g.rows
   const toggleFold = (k: string) =>
     setFolded((cur) => {
       const n = new Set(cur)
@@ -590,7 +592,7 @@ export default function MembersPanel({
       return n
     })
   // 지금 보이는 줄 순서(Shift 범위 고르기)
-  const flatRows = grouped.flatMap((g) => (folded.has(g.key) ? [] : g.rows))
+  const flatRows = grouped.flatMap(rowsOfGroup)
 
   const table =
     rows.length === 0 ? (
@@ -736,7 +738,7 @@ export default function MembersPanel({
                         </tr>
                       )
                     })()}
-              {!folded.has(g.key) && g.rows.map((u) => (
+              {rowsOfGroup(g).map((u) => (
                 <tr
                   key={u.email}
                   onClick={(e) => clickRow(e, u, flatRows)}
@@ -901,15 +903,16 @@ export default function MembersPanel({
           {scope === 'all' ? '사람 추가' : scope === 'leaders' ? '팀장 추가' : '팀원 추가'}
         </Button>
         {scope === 'all' && <span className="px-2 text-sm text-label-2">팀별 명단 · {rows.length}명</span>}
-        {/* 묶음 모두 접기 · 펴기(펼친 게 있으면 접기, 다 접혀 있으면 펴기) */}
-        {scope === 'all' && grouped.length > 1 && (
-          <IconButton
-            onClick={() => setFolded(allFolded ? new Set() : new Set(grouped.map((g) => g.key)))}
-            title={allFolded ? '모두 펴기' : '모두 접기'}
-            aria-label={allFolded ? '모두 펴기' : '모두 접기'}
-          >
-            {allFolded ? <ListChevronsUpDown {...ic} /> : <ListChevronsDownUp {...ic} />}
-          </IconButton>
+        {/* 접어도 관리자와 팀장은 남겨 팀별 책임자를 바로 확인한다. */}
+        {scope === 'all' && teamGroups.length > 0 && (
+          <>
+            <Button variant="ghost" size="sm" disabled={allFolded} onClick={() => setFolded(new Set(teamGroups.map((g) => g.key)))} title="팀원 행을 숨기고 팀장만 표시">
+              모두 접기
+            </Button>
+            <Button variant="ghost" size="sm" disabled={!anyFolded} onClick={() => setFolded(new Set())}>
+              모두 펴기
+            </Button>
+          </>
         )}
         {teamList.length > 1 && (
           <Select

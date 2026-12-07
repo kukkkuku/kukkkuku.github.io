@@ -158,9 +158,11 @@ export async function refreshAccess(id = getAccessSheetId()): Promise<AccessData
   }
 }
 const DATE_LIKE = /^\d{4}-\d{2}-\d{2}/
-async function readSheet(id: string): Promise<AccessData & { userRows: number; linkRows: number }> {
-  const { title, values } = await fetchValues(id, [`'${USERS_TAB}'!A2:I`, `'${LINKS_TAB}'!A2:C`])
-  const [u = [], l = []] = values
+async function readSheet(id: string): Promise<AccessData & { userRows: number; linkRows: number; userNameFirst: boolean }> {
+  const { title, values } = await fetchValues(id, [`'${USERS_TAB}'!A1:I`, `'${LINKS_TAB}'!A2:C`])
+  const [raw = [], l = []] = values
+  const userNameFirst = (raw[0]?.[0] ?? '').trim() === '이름' && (raw[0]?.[1] ?? '').trim() === '이메일'
+  const u = raw.slice(1).map((r) => userNameFirst ? [r[1] ?? '', r[0] ?? '', ...r.slice(2)] : r)
   // 이메일 칸이 빈 줄(이름만 적은 팀원)도 버리지 않는다 -- 이름 · 팀으로 만든 임시 주소(@pending)를 붙여 「메일 없음」 팀원으로 보인다
   const seen = new Set<string>()
   const blankKey = (r: string[]) => {
@@ -187,7 +189,7 @@ async function readSheet(id: string): Promise<AccessData & { userRows: number; l
     .filter((x) => x.email.includes('@'))
   const links = l.map((r) => ({ team: (r[0] ?? '').trim(), url: (r[1] ?? '').trim(), note: (r[2] ?? '').trim() })).filter((x) => x.team && parseSheetUrl(x.url))
   const settings = Object.fromEntries(l.filter((r) => (r[0] ?? '').trim().startsWith('#')).map((r) => [(r[0] ?? '').trim().slice(1), (r[1] ?? '').trim()]))
-  return { id, title, fetchedAt: new Date().toISOString(), users, links, settings, userRows: u.length, linkRows: l.length }
+  return { id, title, fetchedAt: new Date().toISOString(), users, links, settings, userRows: u.length, linkRows: l.length, userNameFirst }
 }
 
 // ---- 앱에서 고쳐 저장
@@ -263,7 +265,7 @@ export function withoutPendingDuplicates(users: AccessUser[]): AccessUser[] {
 }
 
 async function writeAccess(
-  fresh: AccessData & { userRows: number; linkRows: number },
+  fresh: AccessData & { userRows: number; linkRows: number; userNameFirst?: boolean },
   users: AccessUser[],
   links: AccessLink[],
   by: string,
@@ -274,7 +276,10 @@ async function writeAccess(
   users = withoutPendingDuplicates(users)
   const pad = (rows: string[][], n: number, w: number) => [...rows, ...Array.from({ length: Math.max(0, n - rows.length) }, () => Array(w).fill(''))]
   const uRows = pad(
-    users.map(userRow),
+    users.map((user) => {
+      const row = userRow(user)
+      return fresh.userNameFirst ? [row[1], row[0], ...row.slice(2)] : row
+    }),
     fresh.userRows,
     9,
   )
