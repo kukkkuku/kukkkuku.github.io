@@ -266,6 +266,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
   const [data, setData] = useState<ProgressData | null>(initial.data)
   const [reloadChanges, setReloadChanges] = useState<ProgressChange[] | null>(null)
   const [changesOpen, setChangesOpen] = useState(false)
+  const [pendingChangeRow, setPendingChangeRow] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Drafts>(initial.drafts)
   const edits = drafts.edits
   const [openKey, setOpenKey] = useState<string | null>(null)
@@ -1798,6 +1799,30 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
   // 보드 · 타임라인 공통 거르기(단계 + 지연 · 이번 달 마감). 보기를 바꿔도 그대로, 그룹(L1) 탭을 바꾸면 전체로
   const [viewFilter, setViewFilter] = useState<ViewFilter>(ALL_FILTER)
   useEffect(() => setViewFilter(ALL_FILTER), [l1])
+  useEffect(() => {
+    if (!pendingChangeRow) return
+    const frame = requestAnimationFrame(() => {
+      const row = document.querySelector<HTMLElement>(`tr[data-row="${CSS.escape(pendingChangeRow)}"]`)
+      if (row) {
+        row.scrollIntoView({ block: 'center', inline: 'nearest' })
+        row.querySelector<HTMLElement>('[data-rowhead]')?.focus({ preventScroll: true })
+      } else toast('현재 표에서 해당 행을 찾을 수 없습니다.', 'info')
+      setPendingChangeRow(null)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [pendingChangeRow])
+  function navigateToChange(change: ProgressChange) {
+    const key = change.rowKeys?.find((key) => data?.rows.some((r) => r.key === key))
+    const row = data?.rows.find((r) => r.key === key)
+    if (!row) { toast('삭제되었거나 이동할 수 없는 항목입니다.', 'info'); return }
+    setHiddenL1(hiddenL1.filter((name) => name !== row.l1))
+    setActiveL1(row.l1)
+    setFilters({})
+    setQuery('')
+    changeBoardView('table')
+    setChangesOpen(false)
+    setPendingChangeRow(row.key)
+  }
   const pickedRowRef = useRef<string | null>(null)
   function sheetRowUrl(key: string | null): string {
     if (!data?.spreadsheetId || data.local || data.sheetGid == null) return sheetOpenUrl
@@ -2281,8 +2306,8 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
   )
 
   // 위 줄(모든 보기 공통): 보기 전환 │ 그룹(L1) 탭 │ (구글시트 보기일 때) 구글 도구 모음 · 새로고침 · 새 창
-  const changedRows = new Set(reloadChanges?.flatMap((c) => c.rowKeys ?? []) ?? [])
-  const changedTabs = new Set(reloadChanges?.flatMap((c) => c.tabs ?? []) ?? [])
+  const changedRows = new Set(reloadChanges?.filter((c) => !c.checked).flatMap((c) => c.rowKeys ?? []) ?? [])
+  const changedTabs = new Set(reloadChanges?.filter((c) => !c.checked).flatMap((c) => c.tabs ?? []) ?? [])
   const dockBar = (
     <div className="-mx-6 -mt-5 flex h-[38px] items-center gap-2 rounded-t-panel [background:var(--tabbar-bg,rgb(0_0_0/0.04))] px-4 text-[length:calc(13px*var(--ui-fs,1))] lg:-mx-8">
       {!(editing && boardView === 'table') && viewSwitchEl}
@@ -2579,7 +2604,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
             )}
             {reloadChanges !== null && <>
               <Button variant="ghost" size="sm" onClick={() => setChangesOpen(true)}>변경 내역 {reloadChanges.length}건</Button>
-              {reloadChanges.length > 0 && <Button variant="ghost" size="sm" onClick={() => { setReloadChanges(null); setChangesOpen(false) }} title="행의 빨간 테두리와 탭의 빨간 점을 지웁니다">변경 확인 완료</Button>}
+              {reloadChanges.some((c) => !c.checked) && <Button variant="ghost" size="sm" onClick={() => { setReloadChanges((items) => items?.map((c) => ({ ...c, checked: true })) ?? null); setChangesOpen(false) }} title="행의 빨간 테두리와 탭의 빨간 점을 지웁니다">변경 확인 완료</Button>}
             </>}
             <span className="flex shrink-0 items-center gap-1.5">
               {state === 'unsaved' || state === 'unsavable' ? (
@@ -2642,7 +2667,10 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
 
   return (
     <div>
-      {changesOpen && reloadChanges !== null && <ProgressChangesDialog changes={reloadChanges} onClose={() => setChangesOpen(false)} />}
+      {changesOpen && reloadChanges !== null && <ProgressChangesDialog changes={reloadChanges} onClose={() => setChangesOpen(false)}
+        onNavigate={navigateToChange}
+        onCheck={(index) => setReloadChanges((items) => items?.map((c, i) => i === index ? { ...c, checked: !c.checked } : c) ?? null)}
+        onRemove={(index) => setReloadChanges((items) => items?.filter((_, i) => i !== index) ?? null)} />}
       <MenuSlot>
         <YearSwitcher
           title={data.local ? `local:${data.tabTitle}` : data.tabTitle}

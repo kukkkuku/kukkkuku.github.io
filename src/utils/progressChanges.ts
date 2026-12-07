@@ -1,6 +1,7 @@
 import type { ProgressData, ProgressRow } from './progressBoard'
 
 export interface ProgressChange {
+  checked?: boolean
   rowKeys?: string[]
   tabs?: string[]
   kind: '추가' | '수정' | '삭제'
