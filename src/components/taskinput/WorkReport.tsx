@@ -1,3 +1,4 @@
+import { annualReportEdits, legacyReportYear, reportOutputLines, reportOutputName, type ReportFileKind } from '../../utils/workReportAnnual'
 import { matchesReportView, excelFilterRow, filterReportExcel } from '../../utils/workReportFilters'
 import Select from '../ui/Select'
 import { canonicalReportTeam } from '../../utils/reportTeams'
@@ -28,16 +29,32 @@ const EDIT_FIELDS: [keyof WorkReportRow, string][] = [['category','업무분장'
 function readEdits(key: string): ReportEdits {
   try { const v = JSON.parse(localStorage.getItem(key) ?? '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {} } catch { return {} }
 }
+function readReview(key:string):ReportReviewEdits{
+  try{const value=JSON.parse(localStorage.getItem(key)??'null');return value&&value.patches&&Array.isArray(value.removed)&&Array.isArray(value.added)?value:emptyReportReview()}catch{return emptyReportReview()}
+}
 export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; drafts: Drafts; l1s: string[] }) {
   const [pptTemplate, setPptTemplate] = useState<PptReportTemplate | null>(null)
   const [reportYear, setReportYear] = useState(data.year ?? new Date().getFullYear())
-  const storageKey = `work-report:v1:${accountScope()}:${reportSourceKey(data)}`
-  const source = useMemo(() => pptTemplate ? pptCriteriaRows(pptTemplate) : buildWorkReportRows(data, drafts, l1s), [data, drafts, l1s, pptTemplate])
-  const [edits, setEdits] = useState<ReportEdits>(() => readEdits(storageKey))
+  const storageBase = `work-report:v1:${accountScope()}:${reportSourceKey(data)}`
+  const legacyYear=legacyReportYear(readEdits(storageBase),data.year??new Date().getFullYear(),readReview(`${storageBase}:excel`))
+  const storageKey=`${storageBase}:year:${reportYear}`
+  const [fileKind,setFileKind]=useState<ReportFileKind>('plan')
+  const source = useMemo(() => {
+    const rows=pptTemplate?pptCriteriaRows(pptTemplate):buildWorkReportRows(data,drafts,l1s)
+    return rows.map(row=>{const copy={...row};for(const [key]of REPORT_DATES){const match=copy[key].match(/^(20\d{2})/);if(match&&Number(match[1])!==reportYear)copy[key]=''}return copy})
+  }, [data,drafts,l1s,pptTemplate,reportYear])
+  const [edits, setEdits] = useState<ReportEdits>(() => annualReportEdits(storageBase,reportYear,legacyYear))
   const [cacheError, setCacheError] = useState('')
   const [view,setView]=useState<'list'|'excel'>('list')
   const reviewKey=`${storageKey}:excel`
-  const [review,setReview]=useState<ReportReviewEdits>(()=>{try{const value=JSON.parse(localStorage.getItem(reviewKey)??'null');return value&&value.patches&&Array.isArray(value.removed)&&Array.isArray(value.added)?value:emptyReportReview()}catch{return emptyReportReview()}})
+  const [review,setReview]=useState<ReportReviewEdits>(()=>readReview(localStorage.getItem(`${storageKey}:excel`)!==null?`${storageKey}:excel`:reportYear===legacyYear?`${storageBase}:excel`:`${storageKey}:excel`))
+  function changeReportYear(year:number){
+    if(year===reportYear)return
+    setEdits(annualReportEdits(storageBase,year,legacyYear))
+    const key=`${storageBase}:year:${year}:excel`
+    setReview(readReview(localStorage.getItem(key)!==null?key:year===legacyYear?`${storageBase}:excel`:key))
+    setExcluded(new Set());resetFilters();setMessage('');setReportYear(year)
+  }
   useEffect(()=>{try{localStorage.setItem(reviewKey,JSON.stringify(review))}catch{setCacheError('엑셀 편집 내용을 저장하지 못했습니다. 화면을 닫기 전에 다운로드해 주세요.')}},[review,reviewKey])
 
   useEffect(() => { try { localStorage.setItem(storageKey, JSON.stringify(edits)); setCacheError('') } catch { setCacheError('브라우저에 작성 내용을 저장하지 못했습니다. 화면을 닫기 전에 엑셀을 다운로드해 주세요.') } }, [edits, storageKey])
@@ -97,7 +114,8 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
   const lv1Options=[...new Set(filterRows.filter(r=>!teamFilter||normalizeReportTeam(r.team)===teamFilter).map(r=>r.category).filter(Boolean))]
   const lv2Options=[...new Set(filterRows.filter(r=>(!teamFilter||normalizeReportTeam(r.team)===teamFilter)&&(!lv1||r.category===lv1)).map(r=>r.group).filter(Boolean))]
   const lv3Options=[...new Set(filterRows.filter(r=>(!teamFilter||normalizeReportTeam(r.team)===teamFilter)&&(!lv1||r.category===lv1)&&(!lv2||r.group===lv2)).map(r=>r.task).filter(Boolean))]
-  const selectedCount=excelLines.length
+  const outputLines=reportOutputLines(excelLines,fileKind)
+  const selectedCount=outputLines.length
   function editExcelCell(id:string,col:number,value:string){
     const extra:Record<number,string>=col===25?(value==='만족도'?{26:'점',27:'100'}:value==='달성률'?{26:'%',27:'100'}:{}):col===16?{17:/팀장|실장|연구소장/.test(value)?'점검':'수행'}:{}
     setReview(old=>({...old,patches:{...old.patches,[id]:{...old.patches[id],...extra,[col]:value}}}))
@@ -131,21 +149,21 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
       const next=await readPptReportTemplate(await file.arrayBuffer(),file.name)
       const nextRows=pptCriteriaRows(next)
       setPptTemplate(next);resetFilters();setExcluded(new Set())
-      const year=pptCriteriaYear(next);if(year)setReportYear(year)
+      const year=pptCriteriaYear(next);if(year)changeReportYear(year)
       setMessage(`${nextRows.length}개 업무기준을 불러왔습니다.`)
     }catch(e){setError(e instanceof Error?e.message:'PPT를 읽지 못했습니다.')}
     finally{setBusy(false);if(pptRef.current)pptRef.current.value=''}
   }
   async function downloadProgress() {
     setBusy(true);setError('');setMessage('')
-    try { const progress=workReportToProgress(reportReviewToTasks(excelLines,rows),reportYear);await downloadProgressExcel(progress,{edits:{},newRows:[]},[...new Set(progress.rows.map(r=>r.l1))]);setMessage('같은 입력값으로 추진현황 엑셀을 만들었습니다. 추진현황에서 불러와 사용할 수 있습니다.') }
+    try { const progress=workReportToProgress(reportReviewToTasks(outputLines,rows),reportYear);await downloadProgressExcel(progress,{edits:{},newRows:[]},[...new Set(progress.rows.map(r=>r.l1))]);setMessage('같은 입력값으로 추진현황 엑셀을 만들었습니다. 추진현황에서 불러와 사용할 수 있습니다.') }
     catch(e){setError(e instanceof Error?e.message:'추진현황을 만들지 못했습니다.')}
     finally{setBusy(false)}
   }
   async function download() {
     setBusy(true); setError(''); setMessage('')
     try {
-      const saved = await saveGeneratedExcel(()=>buildWorkReportExcelValues(template,reportReviewValues(excelLines)), (template?.name.replace(/\.xlsx$/i,'_작성본.xlsx') ?? `${reportYear}년_OW업무계획.xlsx`).replace(/[\\/:*?"<>|]/g,'_'))
+      const saved = await saveGeneratedExcel(()=>buildWorkReportExcelValues(template,reportReviewValues(outputLines),template?.name==='OW업무계획.xlsx'?{year:reportYear,kind:fileKind}:undefined), reportOutputName(reportYear,fileKind))
       if(saved)setMessage(`${selected.length}개 업무 · ${selectedCount}행을 산출물 엑셀 양식에 채웠습니다.`)
     } catch (e) { setError(e instanceof Error ? e.message : '엑셀을 만들지 못했습니다.') }
     finally { setBusy(false) }
@@ -167,10 +185,11 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
   return <section className="space-y-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h1 className="text-xl font-semibold text-label">업무실적·업무계획</h1></div>
-      <div className="flex gap-2"><Button disabled={busy || !excelLines.length} onClick={()=>void downloadProgress()}><Download {...icSm} />추진현황 엑셀</Button><Button variant="primary" disabled={busy || !excelLines.length || !template} onClick={() => void download()}><Download {...icSm} />{busy ? '처리 중…' : 'OW 엑셀 다운로드'}</Button></div>
+      <div className="flex gap-2"><Button disabled={busy || !excelLines.length} onClick={()=>void downloadProgress()}><Download {...icSm} />추진현황 엑셀</Button><Button variant="primary" disabled={busy || !excelLines.length || !template} onClick={() => void download()}><Download {...icSm} />{busy ? '처리 중…' : `${reportYear}년 ${fileKind==='plan'?'계획':'실적'} 다운로드`}</Button></div>
     </div>
     <div data-testid="report-source-bar" className="flex flex-wrap items-center gap-3 rounded-control border border-separator px-3 py-2 text-sm">
-      <label htmlFor="report-year" className="flex items-center gap-2 text-label-2">연도<input id="report-year" aria-label="작성 연도" type="number" min={2000} max={2100} value={reportYear} onChange={e=>{const n=Number(e.target.value);if(n>=2000&&n<=2100)setReportYear(n)}} className="h-8 w-20 rounded-control border border-separator bg-white px-2.5 text-sm"/></label>
+      <label htmlFor="report-year" className="flex items-center gap-2 text-label-2">연도<input id="report-year" aria-label="작성 연도" type="number" min={2000} max={2100} value={reportYear} onChange={e=>{const n=Number(e.target.value);if(n>=2000&&n<=2100)changeReportYear(n)}} className="h-8 w-20 rounded-control border border-separator bg-white px-2.5 text-sm"/></label>
+      <Select aria-label="파일 구분" value={fileKind} onChange={e=>setFileKind(e.target.value as ReportFileKind)} className="h-8 w-28 px-2.5 text-sm"><option value="plan">업무계획</option><option value="actual">업무실적</option></Select>
       <span className="h-5 border-l border-separator" aria-hidden="true"/>
       <Button disabled={busy} onClick={()=>pptRef.current?.click()}><Upload {...icSm}/>PPT {pptTemplate?'변경':'불러오기'}</Button>
       <span title={pptTemplate?.name} className="max-w-[280px] truncate text-xs text-label-2">{pptTemplate?.name??'추진현황 기준'}</span>
@@ -191,7 +210,7 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
       </div>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><div className="flex gap-1" role="group" aria-label="보기 모드"><Button size="sm" variant={view==='list'?'primary':'secondary'} onClick={()=>setView('list')}><List size={14}/>업무 보기</Button><Button size="sm" variant={view==='excel'?'primary':'secondary'} onClick={()=>setView('excel')}><Table2 size={14}/>엑셀 모드</Button>{view==='excel'&&review.removed.length>0&&<Button size="sm" onClick={()=>setReview(old=>({...old,removed:old.removed.slice(0,-1)}))}><RotateCcw size={14}/>삭제 취소</Button>}</div><p className="text-sm text-label"><strong>{selected.length}개 업무</strong> 선택 · 엑셀 {selectedCount}행</p><input aria-label="업무·담당자 검색" placeholder="업무·담당자 검색" value={query} onChange={(e)=>setQuery(e.target.value)} className={`${inputClass} max-w-[260px]`} /></div>
 
-      {view==='excel'?<WorkReportExcelView lines={excelLines} onCell={editExcelCell} onAdd={addExcelLine} onDelete={id=>setReview(old=>({...old,removed:[...old.removed,id]}))}/>:<div className="overflow-x-auto rounded-card border border-separator">
+      {view==='excel'?<WorkReportExcelView lines={outputLines} planOnly={fileKind==='plan'} onCell={editExcelCell} onAdd={addExcelLine} onDelete={id=>setReview(old=>({...old,removed:[...old.removed,id]}))}/>:<div className="overflow-x-auto rounded-card border border-separator">
         <table className="w-full min-w-[1120px] text-left text-sm">
           <thead className="bg-black/[0.03] text-label-2"><tr><th className="w-10 p-3"><input type="checkbox" aria-label="보이는 업무 모두 선택" checked={allSelected} disabled={!filtered.length} onChange={(e)=>setExcluded((old)=>{const next=new Set(old);filtered.forEach((r)=>e.target.checked?next.delete(r.key):next.add(r.key));return next})} /></th>{['카테고리 / 업무명','담당팀 / 담당자','분류','계획 (착수 → 완료)','실적 (착수 → 완료)',''].map((h,i)=><th key={i} className="p-3 font-medium">{h}</th>)}</tr></thead>
           <tbody>{filtered.map((r)=><tr key={r.key} className="border-t border-separator align-top hover:bg-black/[0.02]">

@@ -64,7 +64,7 @@ export function reportValues(rows: WorkReportRow[], splitPeople: boolean): (stri
   }).map((r, i) => { r[0] = i + 1; return r })
 }
 // 양식의 외부 참조·서식·다른 시트는 그대로 두고 데이터 영역만 교체한다.
-async function fillTemplate(template: ReportTemplate, values: (string | number | null)[][]): Promise<Blob> {
+async function fillTemplate(template: ReportTemplate, values: (string | number | null)[][], sheetTitle?:string): Promise<Blob> {
   const zip = await JSZip.loadAsync(template.bytes)
   const doc = xml(await zip.file(template.sheetPath)!.async('string'))
   const body = doc.getElementsByTagNameNS(NS, 'sheetData')[0]
@@ -98,6 +98,13 @@ async function fillTemplate(template: ReportTemplate, values: (string | number |
   for (const n of Array.from(workbook.getElementsByTagNameNS(NS, 'definedName'))) {
     if (n.getAttribute('name') === '_xlnm._FilterDatabase' && n.textContent?.includes(`${template.sheetName.replace(/'/g, "''")}`)) n.textContent = n.textContent.replace(/(:\$[A-Z]+\$)\d+$/, `$1${last}`)
   }
+  if(sheetTitle){
+    const sheet=Array.from(workbook.getElementsByTagNameNS(NS,'sheet')).find(node=>node.getAttribute('name')===template.sheetName)
+    sheet?.setAttribute('name',sheetTitle)
+    for(const name of Array.from(workbook.getElementsByTagNameNS(NS,'definedName')))if(name.textContent)name.textContent=name.textContent.split(template.sheetName).join(sheetTitle)
+    const app=zip.file('docProps/app.xml')
+    if(app){const doc=xml(await app.async('string'));for(const node of Array.from(doc.getElementsByTagNameNS('*','lpstr')))if(node.textContent===template.sheetName)node.textContent=sheetTitle;zip.file('docProps/app.xml',new XMLSerializer().serializeToString(doc))}
+  }
   zip.file('xl/workbook.xml', new XMLSerializer().serializeToString(workbook))
   // 본문 수식을 교체했으므로 이전 계산 체인을 남기지 않는다. Excel이 재계산한다.
   if(zip.file('xl/calcChain.xml')){
@@ -120,8 +127,9 @@ export async function buildWorkReportExcel(rows: WorkReportRow[], splitPeople: b
   return fillTemplate(template, reportValues(enriched, splitPeople))
 }
 
-export async function buildWorkReportExcelValues(template:ReportTemplate|null,values:(string|number|null)[][]):Promise<Blob>{
+export async function buildWorkReportExcelValues(template:ReportTemplate|null,values:(string|number|null)[][],annual?:{year:number;kind:'plan'|'actual'}):Promise<Blob>{
   if(!template)throw new Error('엑셀 양식을 불러오지 못했습니다.')
   if(!values.length)throw new Error('다운로드할 행이 없습니다.')
-  return fillTemplate(template,values)
+  const title=annual?template.sheetName.replace(/\d{2,4}년(?:계획|실적)/,`${String(annual.year).slice(-2)}년${annual.kind==='plan'?'계획':'실적'}`):undefined
+  return fillTemplate(template,values,title)
 }
