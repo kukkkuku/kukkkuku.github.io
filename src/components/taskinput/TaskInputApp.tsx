@@ -12,7 +12,7 @@ export default function TaskInputApp() {
           area="과제 입력"
           // 추진현황 연도 고르기 -- 추진현황 화면이 채운다
           chooser={<span id={PROGRESS_MENU_SLOT} className="flex" />}
-          title={taskMenu === 'rate' ? '진척률' : undefined}
+          title={taskMenu === 'rate' ? '진척률' : taskMenu === 'report' ? '업무실적·계획' : undefined}
           // 파일 메뉴(⋯) -- 추진현황 화면이 채운다
           actions={<span id={PROGRESS_ACTIONS_SLOT} className="flex min-w-0 flex-1" />}
         />
@@ -20,7 +20,7 @@ export default function TaskInputApp() {
     >
       <main className="w-full min-w-0 flex-1 px-6 pb-8 pt-5 lg:px-8">
         {/* 추진현황 · 진척률은 같은 연도 · 같은 고친 내용을 쓴다(연도 고르기도 같이) */}
-        <ProgressBoard view={taskMenu === 'rate' ? 'rate' : 'progress'} />
+        <ProgressBoard view={taskMenu} />
       </main>
     </AppShell>
   )

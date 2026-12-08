@@ -138,6 +138,8 @@ import { buildProgressWorkbook, downloadProgressExcel } from '../../utils/progre
 import { blankProgress, materialize, sheetToData, worksheetRequests } from '../../utils/progressLocal'
 import NewYearDialog, { type NewYearOptions } from './NewYearDialog'
 import ProgressRate from './ProgressRate'
+import WorkReport from './WorkReport'
+import { reportSourceKey } from '../../utils/workReport'
 import SheetImportPanel from '../work/SheetImportPanel'
 import { AppProvider } from '../../state/AppContext'
 import { takeIntent, useAppMode } from '../../state/AppMode'
@@ -259,7 +261,7 @@ async function readFromSheet(spreadsheetId: string, year: number, pick?: string)
   }
 }
 
-export default function ProgressBoard({ view = 'progress' }: { view?: 'progress' | 'rate' }) {
+export default function ProgressBoard({ view = 'progress' }: { view?: 'progress' | 'rate' | 'report' }) {
   // 표 틀 높이 = 창 높이에 맞춤(아래 여백 = 본문 아래 32px + 판 바깥 8px + 4px). 가로 스크롤 막대가 늘 화면 안에 보이게
   const [tableBoxRef, tableBoxH] = useFitHeight(13)
   const initial = useMemo(() => loadProgress(), [])
@@ -2510,7 +2512,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
     </div>
   )
 
-  const statusBar = view === 'rate' ? null : fromXlsx ? (
+  const statusBar = view !== 'progress' ? null : fromXlsx ? (
     <NoticeBar
       tone="warn"
       icon={<FileSpreadsheet size={18} strokeWidth={1.9} />}
@@ -2695,7 +2697,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
           {headStatus}
           <span className="flex-1" />
           {/* 팀장: 지금 그룹(L1)을 성과관리 과제리스트로 내보내기가 주된 일 -- 머리 줄 프라이머리 버튼(성과관리의 구글시트 연결과 같은 화면) */}
-          {canPerf && (
+          {canPerf && view !== 'report' && (
             <Button
               variant="primary"
               size="sm"
@@ -2718,7 +2720,8 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
 
       {/* 진척률: 같은 연도 · 고친 내용으로 센다(추진현황 화면은 숨겨 두고 그대로 유지) */}
       {view === 'rate' && <ProgressRate data={data} drafts={drafts} l1s={l1s} asOfDefault={currentKey} />}
-      <div className={view === 'rate' ? 'hidden' : ''}>
+      {view === 'report' && <WorkReport key={reportSourceKey(data)} data={data} drafts={drafts} l1s={l1s} />}
+      <div className={view !== 'progress' ? 'hidden' : ''}>
         {statusBar}
         {/* 연도 ▾ + L1 탭(우클릭 = 숨기기 · 이 그룹만 보기, 끝의 +로 추가) + 오른쪽 그룹 숨기기 */}
         {/* 위 줄(모든 보기 공통): 보기 전환 │ 그룹(L1) 탭 │ (구글시트 보기) 구글 도구 모음 · 새로고침 · 새 창 */}

@@ -14,6 +14,7 @@ import {
   Palette,
   BookOpen,
   ChartGantt,
+  FileSpreadsheet,
   Database,
   Folders,
   Gauge,
@@ -47,6 +48,7 @@ import { THEMES, onThemeChange, readTheme, setTheme, type ThemeKey } from '../..
 const TASK_ITEMS: { key: TaskMenu; label: string; Icon: LucideIcon }[] = [
   { key: 'progress', label: '추진현황', Icon: ChartGantt },
   { key: 'rate', label: '진척률', Icon: Gauge },
+  { key: 'report', label: '업무실적·계획', Icon: FileSpreadsheet },
 ]
 export const PERF_ITEMS: { key: PerfStage; label: string; Icon: LucideIcon; also?: PerfStage[] }[] = [
   { key: 'work', label: '과제관리', Icon: LayoutList },
@@ -95,7 +97,7 @@ function useShellNav() {
       } catch {
         // 모르면 추진현황 장
       }
-      setManual({ area: 'tasks', chapter: board ? 'views' : taskMenu })
+      setManual({ area: 'tasks', chapter: board ? 'views' : taskMenu === 'report' ? 'progress' : taskMenu })
     } else if (mode === 'perf') setManual({ area: 'perf', chapter: inPerf ? PERF_MANUAL[perfStage] : 'start' })
     else setManual({})
   }

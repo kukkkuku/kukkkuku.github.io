@@ -4,7 +4,7 @@ import { createContext, useContext, useState, type ReactNode } from 'react'
 
 export type AppMode = 'home' | 'perf' | 'tasks' | 'admin' // admin = 관리(권한 시트 · 팀원 초대, 팀장 · 관리자)
 // 과제 입력 메뉴
-export type TaskMenu = 'progress' | 'rate'
+export type TaskMenu = 'progress' | 'rate' | 'report'
 // 성과관리 메뉴(평가하기는 과제별 'tasks' / 팀원별 'evaluate' 두 보기)
 export type PerfStage = 'work' | 'tasks' | 'members' | 'evaluate' | 'results' | 'notes'
 
@@ -41,7 +41,7 @@ const ModeCtx = createContext<Ctx>({ mode: 'home', setMode: () => {}, taskMenu: 
 
 export function AppModeProvider({ children }: { children: ReactNode }) {
   const [mode, setModeState] = useState<AppMode>(() => read(KEY, ['home', 'perf', 'tasks', 'admin'], 'home'))
-  const [taskMenu, setTaskMenuState] = useState<TaskMenu>(() => read(MENU_KEY, ['progress', 'rate'], 'progress'))
+  const [taskMenu, setTaskMenuState] = useState<TaskMenu>(() => read(MENU_KEY, ['progress', 'rate', 'report'], 'progress'))
   const [perfStage, setPerfStageState] = useState<PerfStage>(() => read(STAGE_KEY, ['work', 'tasks', 'members', 'evaluate', 'results', 'notes'], 'work'))
   function setMode(m: AppMode) {
     write(KEY, m)
