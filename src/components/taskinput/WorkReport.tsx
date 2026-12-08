@@ -9,6 +9,7 @@ import { accountScope } from '../../utils/accountScope'
 import { saveBlobLocally } from '../../utils/localSave'
 import { buildWorkReportRows, filterWorkReport, normalizeReportTeam, reportSourceKey, type ReportEdits, type WorkReportRow } from '../../utils/workReport'
 import { buildWorkReportExcel, readReportTemplate, reportValues, type ReportTemplate } from '../../utils/workReportExcel'
+import { readPptReportTemplate, buildPptReportExcel, type PptReportTemplate } from '../../utils/pptReportTemplate'
 import type { Drafts, ProgressData } from '../../utils/progressBoard'
 
 const inputClass = 'h-8 w-full rounded-control border border-separator bg-white px-2.5 text-sm'
@@ -32,6 +33,7 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
   const [excluded, setExcluded] = useState<Set<string>>(new Set())
   const [query, setQuery] = useState('')
   const [template, setTemplate] = useState<ReportTemplate | null>(null)
+  const [pptTemplate, setPptTemplate] = useState<PptReportTemplate | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
@@ -48,16 +50,20 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
   const allSelected = filtered.length > 0 && selected.length === filtered.length
   async function loadTemplate(file: File) {
     setBusy(true); setError(''); setMessage('')
-    try { const next = await readReportTemplate(await file.arrayBuffer(), file.name); setTemplate(next); setMessage('양식을 불러왔습니다. 다운로드 시 데이터 영역을 선택한 업무로 교체합니다. 원본 파일은 유지됩니다.') }
+    try {
+      if (/\.pptx$/i.test(file.name)) {
+        const next = await readPptReportTemplate(await file.arrayBuffer(), file.name); setPptTemplate(next); setTemplate(null); setMessage('PPT의 원래 열·내용·병합을 유지해 엑셀로 변환합니다. 아래에서 내용을 확인해 주세요.'); return
+      }
+      const next = await readReportTemplate(await file.arrayBuffer(), file.name); setPptTemplate(null); setTemplate(next); setMessage('양식을 불러왔습니다. 다운로드 시 데이터 영역을 선택한 업무로 교체합니다. 원본 파일은 유지됩니다.') }
     catch (e) { setError(e instanceof Error ? e.message : '양식을 읽지 못했습니다.') }
     finally { setBusy(false); if (fileRef.current) fileRef.current.value = '' }
   }
   async function download() {
     setBusy(true); setError(''); setMessage('')
     try {
-      const blob = await buildWorkReportExcel(selected, splitPeople, template)
-      await saveBlobLocally(blob, `${data.year ? `${data.year}년` : '연도미지정'}_OW업무실적_업무계획_${team ? teams.get(team) ?? '선택팀' : '전체팀'}.xlsx`.replace(/[\\/:*?"<>|]/g, '_'))
-      setMessage(`${selected.length}개 업무 · ${selectedCount}행을 엑셀로 다운로드했습니다.`)
+      const blob = pptTemplate ? await buildPptReportExcel(pptTemplate) : await buildWorkReportExcel(selected, splitPeople, template)
+      await saveBlobLocally(blob, pptTemplate ? pptTemplate.name.replace(/\.pptx$/i, '.xlsx') : `${data.year ? `${data.year}년` : '연도미지정'}_OW업무실적_업무계획_${team ? teams.get(team) ?? '선택팀' : '전체팀'}.xlsx`.replace(/[\\/:*?"<>|]/g, '_'))
+      setMessage(pptTemplate ? '업로드한 PPT 표를 엑셀로 다운로드했습니다.' : `${selected.length}개 업무 · ${selectedCount}행을 엑셀로 다운로드했습니다.`)
     } catch (e) { setError(e instanceof Error ? e.message : '엑셀을 만들지 못했습니다.') }
     finally { setBusy(false) }
   }
@@ -75,10 +81,10 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
   }
   return <section className="space-y-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><h1 className="text-xl font-semibold text-label">업무실적·업무계획</h1><p className="mt-1 text-sm text-label-2">추진현황에서 업무를 골라 작성한 뒤 OW 엑셀 양식으로 다운로드합니다.</p></div>
-      <Button variant="primary" disabled={busy || !selected.length || !template} onClick={() => void download()}><Download {...icSm} />{busy ? '처리 중…' : '엑셀 다운로드'}</Button>
+      <div><h1 className="text-xl font-semibold text-label">업무실적·업무계획</h1><p className="mt-1 text-sm text-label-2">{pptTemplate ? '업로드한 PPT의 표를 확인하고 원래 열 순서·내용·병합을 유지한 엑셀로 다운로드합니다.' : '추진현황에서 업무를 골라 작성한 뒤 기존 OW 엑셀 양식으로 다운로드합니다.'}</p></div>
+      <Button variant="primary" disabled={busy || (!pptTemplate && (!selected.length || !template))} onClick={() => void download()}><Download {...icSm} />{busy ? '처리 중…' : '엑셀 다운로드'}</Button>
     </div>
-    <div className="rounded-card border border-separator p-4">
+    {!pptTemplate && <div className="rounded-card border border-separator p-4">
       <div className="mb-3 flex items-center justify-between gap-3"><span className="text-sm font-medium text-label">카테고리</span><div className="flex gap-1"><Button size="sm" variant="ghost" onClick={() => setPickedCategories(categories)}>모두 선택</Button><Button size="sm" variant="ghost" onClick={() => setPickedCategories([])}>선택 해제</Button></div></div>
       <div className="flex flex-wrap gap-x-5 gap-y-2">{categories.map((c) => <label key={c} className="flex items-center gap-2 text-sm text-label"><input type="checkbox" checked={pickedCategories.includes(c)} onChange={(e) => setPickedCategories((old) => e.target.checked ? [...old, c] : old.filter((v) => v !== c))} />{c}</label>)}</div>
       <div className="mt-4 flex flex-wrap items-end gap-4 border-t border-separator pt-4">
@@ -87,14 +93,18 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
         <label className="flex h-8 items-center gap-2 text-sm text-label"><input type="checkbox" checked={includeUndated} onChange={(e)=>setIncludeUndated(e.target.checked)} />일정 없는 업무 포함</label>
         <label className="flex h-8 items-center gap-2 text-sm text-label"><input type="checkbox" checked={splitPeople} onChange={(e)=>setSplitPeople(e.target.checked)} />담당자별 행으로 나누기</label>
       </div>
-    </div>
+    </div>}
     <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-      <div className="flex items-center gap-2 text-label-2"><FileSpreadsheet {...icSm} /><span>{template ? template.name : '기존 엑셀 양식을 먼저 불러와 주세요'}</span>{template && <IconButton onClick={()=>setTemplate(null)} title="불러온 양식 해제" aria-label="양식 해제"><X {...icSm} /></IconButton>}<Button size="sm" onClick={()=>fileRef.current?.click()} disabled={busy}><Upload {...icSm} />기존 양식 불러오기</Button><input ref={fileRef} type="file" accept=".xlsx" className="hidden" onChange={(e)=>{ const f=e.target.files?.[0];if(f)void loadTemplate(f) }} /></div>
-      <p className="text-label-2">이 화면의 수정은 보고서에만 적용 · 작성 내용 자동 저장</p>
+      <div className="flex items-center gap-2 text-label-2"><FileSpreadsheet {...icSm} /><span>{pptTemplate?.name ?? template?.name ?? '기존 엑셀 또는 PPT 양식을 불러와 주세요'}</span>{(template || pptTemplate) && <IconButton onClick={()=>{setTemplate(null);setPptTemplate(null)}} title="불러온 양식 해제" aria-label="양식 해제"><X {...icSm} /></IconButton>}<Button size="sm" onClick={()=>fileRef.current?.click()} disabled={busy}><Upload {...icSm} />기존 양식 불러오기</Button><input ref={fileRef} type="file" accept=".xlsx,.pptx" className="hidden" onChange={(e)=>{ const f=e.target.files?.[0];if(f)void loadTemplate(f) }} /></div>
+      <p className="text-label-2">{pptTemplate ? 'PPT 표의 원래 열·내용·병합 유지' : '이 화면의 수정은 보고서에만 적용 · 작성 내용 자동 저장'}</p>
     </div>
     {(cacheError || error) && <p role="alert" className="rounded-control bg-danger-soft p-3 text-sm text-danger">{error || cacheError}</p>}
     {message && <p role="status" className="text-sm text-label-2">{message}</p>}
-    <div>
+    {pptTemplate && <div className="space-y-6">{pptTemplate.tables.map((table,ti)=><div key={ti}>
+      {table.titles.map((title,i)=><h2 key={i} className="mb-2 whitespace-pre-wrap font-semibold text-label">{title}</h2>)}
+      <div className="overflow-x-auto rounded-card border border-separator"><table className="w-full min-w-[900px] border-collapse text-sm"><tbody>{table.rows.map((row,ri)=><tr key={ri}>{row.map((cell,ci)=>cell.continued?null:<td key={ci} rowSpan={cell.rowSpan} colSpan={cell.colSpan} className="whitespace-pre-wrap border border-separator p-3 align-middle" style={{width:`${table.widths[ci]/table.widths.reduce((a,b)=>a+b,0)*100}%`,background:cell.fill?`#${cell.fill}`:undefined,color:cell.color?`#${cell.color}`:undefined,fontWeight:cell.bold?'bold':undefined}}>{cell.text}</td>)}</tr>)}</tbody></table></div>
+    </div>)}</div>}
+    {!pptTemplate && <div>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-label"><strong>{selected.length}개 업무</strong> 선택 · 엑셀 {selectedCount}행{noSchedule>0 && <span className="ml-2 text-label-2">일정 미입력 {noSchedule}건</span>}</p><input aria-label="업무·담당자 검색" placeholder="업무·담당자 검색" value={query} onChange={(e)=>setQuery(e.target.value)} className={`${inputClass} max-w-[260px]`} /></div>
       <p className="mb-3 text-xs text-label-2">주차 일정은 주차 그대로 표시합니다. 회색 일정은 계획, 분홍 S·기간은 착수 실적, 분홍 ‘완’은 완료 실적입니다. 원본에 없는 일정·공수는 비워 둡니다.</p>
       <div className="overflow-x-auto rounded-card border border-separator">
@@ -111,6 +121,7 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
         {!filtered.length && <p className="py-12 text-center text-sm text-label-2">조건에 맞는 업무가 없습니다. 카테고리·담당팀·기간을 확인해 주세요.</p>}
       </div>
     </div>
+    }
     {editingKey && editCopy && <Modal title="업무 내용·계획·실적 작성" size="lg" onClose={()=>setEditingKey(null)} sub="보고서용 내용입니다. 추진현황 원본은 바뀌지 않습니다." footer={<><Button variant="ghost" onClick={()=>{const r=source.find(r=>r.key===editingKey);if(r)setEditCopy({...r})}}><RotateCcw {...icSm} />원본으로 되돌리기</Button><Button onClick={()=>setEditingKey(null)}>취소</Button><Button variant="primary" disabled={!editCopy.task.trim()} onClick={saveEdit}>작성 내용 저장</Button></>}>
       <div className="grid gap-4 md:grid-cols-2">{EDIT_FIELDS.map(([key,label])=><label key={key} className={`text-sm text-label-2 ${key==='task'||key==='actualMid'?'md:col-span-2':''}`}>{label}{key==='type'?<Select aria-label={label} value={editCopy.type} onChange={(e)=>setEditCopy({...editCopy,type:e.target.value})} className="mt-1 h-8 w-full px-2.5"><option value="">미입력</option><option value="과제">과제</option><option value="일반">일반</option></Select>:<textarea aria-label={label} value={String(editCopy[key]??'')} onChange={(e)=>setEditCopy({...editCopy,[key]:e.target.value})} rows={key==='actualMid'?3:1} className="mt-1 w-full resize-y rounded-control border border-separator bg-white px-2.5 py-2 text-sm text-label" />}</label>)}</div>
     </Modal>}
