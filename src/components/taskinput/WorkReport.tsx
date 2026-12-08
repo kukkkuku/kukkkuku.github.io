@@ -5,7 +5,7 @@ import IconButton from '../IconButton'
 import Modal from '../ui/Modal'
 import { icSm } from '../ui/icon'
 import { accountScope } from '../../utils/accountScope'
-import { saveBlobLocally } from '../../utils/localSave'
+import { saveGeneratedExcel } from '../../utils/localSave'
 import { buildWorkReportRows, normalizeReportTeam, reportSourceKey, type ReportEdits, type WorkReportRow } from '../../utils/workReport'
 import { buildWorkReportExcel, readReportTemplate, reportValues, type ReportTemplate } from '../../utils/workReportExcel'
 import { readPptReportTemplate, pptCriteriaRows, pptCriteriaYear, type PptReportTemplate } from '../../utils/pptReportTemplate'
@@ -36,6 +36,15 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
   const [template, setTemplate] = useState<ReportTemplate | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const pptRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    let active=true
+    fetch(`${import.meta.env.BASE_URL}templates/ow-work-report.xlsx`)
+      .then(r=>{if(!r.ok)throw new Error('기본 OW 양식을 불러오지 못했습니다.');return r.arrayBuffer()})
+      .then(bytes=>readReportTemplate(bytes,'OW업무계획.xlsx'))
+      .then(next=>{if(active)setTemplate(current=>current??next)})
+      .catch(e=>{if(active)setError(e instanceof Error?e.message:'기본 OW 양식을 불러오지 못했습니다.')})
+    return ()=>{active=false}
+  }, [])
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -80,9 +89,8 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
   async function download() {
     setBusy(true); setError(''); setMessage('')
     try {
-      const blob = await buildWorkReportExcel(selected, splitPeople, template)
-      await saveBlobLocally(blob, (template?.name.replace(/\.xlsx$/i,'_작성본.xlsx') ?? `${reportYear}년_OW업무계획.xlsx`).replace(/[\\/:*?"<>|]/g,'_'))
-      setMessage(`${selected.length}개 업무 · ${selectedCount}행을 산출물 엑셀 양식에 채웠습니다.`)
+      const saved = await saveGeneratedExcel(()=>buildWorkReportExcel(selected, splitPeople, template), (template?.name.replace(/\.xlsx$/i,'_작성본.xlsx') ?? `${reportYear}년_OW업무계획.xlsx`).replace(/[\\/:*?"<>|]/g,'_'))
+      if(saved)setMessage(`${selected.length}개 업무 · ${selectedCount}행을 산출물 엑셀 양식에 채웠습니다.`)
     } catch (e) { setError(e instanceof Error ? e.message : '엑셀을 만들지 못했습니다.') }
     finally { setBusy(false) }
   }
@@ -106,7 +114,7 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
     </div>
     <div className="space-y-3 rounded-card border border-separator p-4 text-sm">
       <div className="flex flex-wrap items-center gap-3"><strong className="w-28">1. 업무기준 PPT</strong><span className="min-w-0 flex-1 truncate text-label-2">{pptTemplate?.name??'추진현황 업무 사용 중'}</span><Button disabled={busy} onClick={()=>pptRef.current?.click()}><Upload {...icSm}/>PPT 불러오기</Button><input ref={pptRef} type="file" accept=".pptx" className="hidden" onChange={e=>{const f=e.target.files?.[0];if(f)void loadCriteria(f)}}/>{pptTemplate&&<IconButton aria-label="PPT 기준 해제" onClick={()=>{setPptTemplate(null)}}><X {...icSm}/></IconButton>}</div>
-      <div className="flex flex-wrap items-center gap-3"><strong className="w-28">2. 산출물 엑셀</strong><span className="min-w-0 flex-1 truncate text-label-2">{template?.name??'기존 OW 엑셀 양식을 선택하세요'}</span><Button disabled={busy} onClick={()=>fileRef.current?.click()}><FileSpreadsheet {...icSm}/>엑셀 양식 불러오기</Button><input ref={fileRef} type="file" accept=".xlsx" className="hidden" onChange={e=>{const f=e.target.files?.[0];if(f)void loadTemplate(f)}}/></div>
+      <div className="flex flex-wrap items-center gap-3"><strong className="w-28">2. 산출물 엑셀</strong><span className="min-w-0 flex-1 truncate text-label-2">{template?.name==='OW업무계획.xlsx'?'기본 양식 적용됨':template?.name??'기본 양식 불러오는 중…'}</span><Button disabled={busy} onClick={()=>fileRef.current?.click()}><FileSpreadsheet {...icSm}/>양식 변경</Button><input ref={fileRef} type="file" accept=".xlsx" className="hidden" onChange={e=>{const f=e.target.files?.[0];if(f)void loadTemplate(f)}}/></div>
       <div className="flex items-center gap-3 border-t border-separator pt-3"><label htmlFor="report-year">작성 연도</label><input id="report-year" type="number" min={2000} max={2100} value={reportYear} onChange={e=>{const n=Number(e.target.value);if(n>=2000&&n<=2100)setReportYear(n)}} className={`${inputClass} max-w-[100px]`}/></div>
 
     </div>

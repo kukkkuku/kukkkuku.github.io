@@ -15,7 +15,7 @@ export async function readReportTemplate(bytes: ArrayBuffer, name: string): Prom
   const workbook = xml(await zip.file('xl/workbook.xml')!.async('string'))
   const id = Array.from(workbook.getElementsByTagNameNS(NS, 'sheet')).find((s) => s.getAttribute('name') === sheet.name)?.getAttribute('r:id')
   const rels = xml(await zip.file('xl/_rels/workbook.xml.rels')!.async('string'))
-  const target = Array.from(rels.getElementsByTagName('Relationship')).find((r) => r.getAttribute('Id') === id)?.getAttribute('Target')
+  const target = Array.from(rels.getElementsByTagNameNS('*', 'Relationship')).find((r) => r.getAttribute('Id') === id)?.getAttribute('Target')
   if (!target) throw new Error('양식의 워크시트를 찾을 수 없습니다.')
   const sheetPath = target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`
   const people = new Map<string, ReportPerson>()

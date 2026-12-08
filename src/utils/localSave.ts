@@ -154,3 +154,15 @@ export async function saveBlobLocally(blob: Blob, filename: string): Promise<voi
   const saved = await writeToSubfolder(blob, filename)
   if (!saved) downloadViaAnchor(blob, filename)
 }
+
+// 저장창을 먼저 열어 브라우저의 다운로드 후 자동 열기를 거치지 않는다.
+export async function saveGeneratedExcel(create:()=>Promise<Blob>,filename:string):Promise<boolean>{
+  const picker=(window as unknown as {showSaveFilePicker?:(options:unknown)=>Promise<MinimalFileHandle>}).showSaveFilePicker
+  if(picker){
+    let handle:MinimalFileHandle
+    try{handle=await picker({suggestedName:filename,types:[{description:'Excel 통합 문서',accept:{'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':['.xlsx']}}]})}
+    catch(e){if(e instanceof DOMException&&e.name==='AbortError')return false;throw e}
+    const blob=await create();const writable=await handle.createWritable();await writable.write(blob);await writable.close();return true
+  }
+  await saveBlobLocally(await create(),filename);return true
+}
