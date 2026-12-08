@@ -2012,6 +2012,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
   )
 
   // (훅은 아래 early return 앞에 둔다 -- 데이터가 없다가 생길 때 「훅 개수가 달라짐」 오류가 나지 않게)
+  if (!data && view === 'report') return <WorkReport data={blankProgress(now.getFullYear())} drafts={{edits:{},newRows:[]}} l1s={[]} />
   if (!data) {
     return (
       <>

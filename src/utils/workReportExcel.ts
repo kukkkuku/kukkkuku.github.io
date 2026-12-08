@@ -36,6 +36,11 @@ export function reportValues(rows: WorkReportRow[], splitPeople: boolean): (stri
       const v: (string | number | null)[] = Array(34).fill(null)
       v[1] = r.area; v[2] = '본부'; v[3] = r.category; v[4] = r.group; v[5] = r.task; v[6] = r.type; v[7] = r.group
       v[13] = r.team; v[14] = person; v[17] = '수행'
+      for (const [col, value] of Object.entries(r.ow ?? {})) {
+        let index = 0; for (const ch of col) index = index * 26 + ch.charCodeAt(0) - 64
+        if (index >= 1 && index <= 34) v[index - 1] = ['W','X','Y','AB'].includes(col) && value.trim() && Number.isFinite(Number(value)) ? Number(value) : value || null
+      }
+      if ((v[24] === null || v[24] === '') && typeof v[22] === 'number' && typeof v[23] === 'number') v[24] = v[22] * v[23]
       v[28] = r.planStart; v[29] = r.planMid; v[30] = r.planEnd; v[31] = r.actualStart; v[32] = r.actualMid; v[33] = r.actualEnd
       return v
     })

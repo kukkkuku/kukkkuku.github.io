@@ -1,6 +1,6 @@
 // PPT의 원래 표를 엑셀로 옮긴다. 임의 OW 열을 추가하거나 추진현황 값으로 덮어쓰지 않는다.
-import ExcelJS from 'exceljs'
 import JSZip from 'jszip'
+import type { WorkReportRow } from './workReport'
 const A = 'http://schemas.openxmlformats.org/drawingml/2006/main'
 const P = 'http://schemas.openxmlformats.org/presentationml/2006/main'
 export interface PptReportCell { text: string; rowSpan: number; colSpan: number; continued: boolean; fill?: string; color?: string; size?: number; font?: string; bold?: boolean; align?: string }
@@ -34,27 +34,28 @@ export async function readPptReportTemplate(bytes: ArrayBuffer, name: string): P
   if(!tables.length)throw new Error('편집 가능한 표를 찾지 못했습니다. 이미지로 붙인 표는 변환할 수 없습니다.')
   return {name,tables}
 }
-export async function buildPptReportExcel(template:PptReportTemplate):Promise<Blob>{
-  const wb=new ExcelJS.Workbook()
-  for(const table of template.tables){
-    const ws=wb.addWorksheet(table.name.slice(0,31));const columns=table.widths.length
-    let top=1
-    for(const title of table.titles){ws.mergeCells(top,1,top,columns);const c=ws.getCell(top,1);c.value=title;c.font={name:'맑은 고딕',size:14,bold:true};c.alignment={vertical:'middle',wrapText:true};ws.getRow(top).height=30;top++}
-    if(table.titles.length)top++
-    table.widths.forEach((w,i)=>{ws.getColumn(i+1).width=Math.max(6,w*13)})
-    table.rows.forEach((row,ri)=>{
-      ws.getRow(top+ri).height=Math.max(table.heights[ri]??20,20)
-      row.forEach((value,ci)=>{
-        if(value.continued)return
-        const r=top+ri,c=ci+1,cell=ws.getCell(r,c)
-        if(value.rowSpan>1||value.colSpan>1)ws.mergeCells(r,c,r+value.rowSpan-1,c+value.colSpan-1)
-        cell.value=value.text;cell.font={name:value.font??'맑은 고딕',size:value.size??10,bold:value.bold,color:{argb:`FF${value.color??'18181B'}`}}
-        cell.alignment={vertical:'middle',wrapText:true,horizontal:value.align==='ctr'?'center':value.align==='r'?'right':'left'}
-        cell.border={top:{style:'thin',color:{argb:'FF909090'}},bottom:{style:'thin',color:{argb:'FF909090'}},left:{style:'thin',color:{argb:'FF909090'}},right:{style:'thin',color:{argb:'FF909090'}}}
-        if(value.fill)cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:`FF${value.fill}`}}
+export function pptCriteriaRows(template: PptReportTemplate): WorkReportRow[] {
+  const result: WorkReportRow[] = []
+  for (const table of template.tables) {
+    if (table.widths.length !== 7 || !table.rows[0]?.[1]?.text.includes('LV1') || !table.rows[0]?.[4]?.text.includes('LV3')) throw new Error('No·LV1·LV2·구분·LV3·주관부서·비고의 7열 업무기준 PPT를 선택해 주세요.')
+    const inherited: string[] = []
+    table.rows.slice(1).forEach((cells, index) => {
+      const values = cells.map((c,i) => c.continued ? inherited[i] ?? '' : (inherited[i] = c.text))
+      if (!values[4]?.trim()) return
+      const category = values[1].replace(/\s+/g, ' ').trim()
+      result.push({ key: `ppt:${template.name}:${table.name}:${index}`, sourceRow: index + 1,
+        area: category.match(/SW\s*디자인|브랜드\s*디자인|제품\s*디자인/)?.[0].replace(/\s/g,'') ?? '',
+        category, focus: values[3].trim() === '중점', group: values[2].replace(/\s+/g,' ').trim(), task: values[4],
+        type: values[3].trim() === '중점' ? '과제' : ['일상','일반'].includes(values[3].trim()) ? '일반' : '',
+        team: values[5], assignees: '', status: '', planStart: '', planMid: '', planEnd: '', actualStart: '', actualMid: '', actualEnd: '', months: [],
+        sourceNote: [values[0], values[6]].filter(Boolean).join(' · '), ow: {C:'',R:''},
       })
     })
-    ws.views=[{state:'frozen',ySplit:top}];ws.pageSetup={orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0};ws.pageSetup.printArea=`A1:${ws.getColumn(columns).letter}${top+table.rows.length-1}`
   }
-  return new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})
+  return result
+}
+export function pptCriteriaYear(template: PptReportTemplate): number | null {
+  const text = template.tables.flatMap(t=>t.titles).join(' ')
+  const match = text.match(/(20\d{2}|[’']\d{2})\s*년/)
+  return match ? Number(match[1].replace(/[’']/,'20')) : null
 }

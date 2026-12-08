@@ -3,6 +3,9 @@ import { effectiveCells, effectiveField, type Drafts, type ProgressData, type Pr
 import { exportRows } from './progressExport'
 
 export interface WorkReportRow {
+  focus?: boolean
+  sourceNote?: string
+  ow?: Record<string, string>
   key: string
   sourceRow: number
   area: string
@@ -39,6 +42,7 @@ export function buildWorkReportRows(data: ProgressData, drafts: Drafts, l1s: str
     const done = actual.find((w) => cells[w.key].m === '완')
     const label = (w: (typeof plan)[number] | undefined) => w ? `${data.year ? `${data.year}년 ` : ''}${w.month}월 ${w.week}주` : ''
     return {
+      focus: (r.l2Tag ?? '').includes('중점'),
       key: r.key, sourceRow: r.row, area: clean(r.h ?? ''), category: r.l1,
       group: r.l2, task: field('name'), type: field('category'), team: field('team'),
       assignees: field('assignees'), status: field('status'),
