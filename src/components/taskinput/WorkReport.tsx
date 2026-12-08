@@ -1,3 +1,4 @@
+import { activeReportDocument, readReportDocuments, markReportDocument, saveReportDocument, reportDocumentId, reportDocumentFingerprint, saveReportDocumentTemplate, readReportDocumentTemplate, type ReportDocument } from '../../utils/workReportDocuments'
 import { annualReportEdits, legacyReportYear, reportOutputLines, reportOutputName, type ReportFileKind } from '../../utils/workReportAnnual'
 import { matchesReportView, excelFilterRow, filterReportExcel } from '../../utils/workReportFilters'
 import Select from '../ui/Select'
@@ -6,7 +7,7 @@ import WorkReportExcelView from './WorkReportExcelView'
 import { reportExcelLines, applyReportReview, reportReviewValues, reportReviewToTasks, emptyReportReview, type ReportReviewEdits, type ReportExcelLine } from '../../utils/workReportReview'
 import { readReportMembers, reportRowDefaults } from '../../utils/workReportDefaults'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Download, FileSpreadsheet, Pencil, RotateCcw, Upload, X, List, Table2 } from 'lucide-react'
+import { Download, FileSpreadsheet, Pencil, RotateCcw, Upload, X, List, Table2, Plus, Save } from 'lucide-react'
 import Button from '../Button'
 import IconButton from '../IconButton'
 import Modal from '../ui/Modal'
@@ -33,23 +34,33 @@ function readReview(key:string):ReportReviewEdits{
   try{const value=JSON.parse(localStorage.getItem(key)??'null');return value&&value.patches&&Array.isArray(value.removed)&&Array.isArray(value.added)?value:emptyReportReview()}catch{return emptyReportReview()}
 }
 export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; drafts: Drafts; l1s: string[] }) {
-  const [pptTemplate, setPptTemplate] = useState<PptReportTemplate | null>(null)
-  const [reportYear, setReportYear] = useState(data.year ?? new Date().getFullYear())
-  const storageBase = `work-report:v1:${accountScope()}:${reportSourceKey(data)}`
+  const [initialDocument]=useState(activeReportDocument)
+  const [documents,setDocuments]=useState(readReportDocuments)
+  const [documentId,setDocumentId]=useState(initialDocument?.id??'')
+  const [savedFingerprint,setSavedFingerprint]=useState(()=>initialDocument?reportDocumentFingerprint(initialDocument):'')
+  const [sourceSnapshot,setSourceSnapshot]=useState<WorkReportRow[]|null>(initialDocument?.sourceRows??null)
+  const [pptTemplate, setPptTemplate] = useState<PptReportTemplate | null>(initialDocument?.ppt??null)
+  const [reportYear, setReportYear] = useState(initialDocument?.year??data.year ?? new Date().getFullYear())
+  const [storageBase,setStorageBase] = useState(initialDocument?.storageBase??`work-report:v1:${accountScope()}:${reportSourceKey(data)}`)
+  const [creating,setCreating]=useState(false)
+  const [newYear,setNewYear]=useState(reportYear)
+  const [newKind,setNewKind]=useState<ReportFileKind>('plan')
   const legacyYear=legacyReportYear(readEdits(storageBase),data.year??new Date().getFullYear(),readReview(`${storageBase}:excel`))
   const storageKey=`${storageBase}:year:${reportYear}`
-  const [fileKind,setFileKind]=useState<ReportFileKind>('plan')
+  const [fileKind,setFileKind]=useState<ReportFileKind>(initialDocument?.kind??'plan')
   const source = useMemo(() => {
-    const rows=pptTemplate?pptCriteriaRows(pptTemplate):buildWorkReportRows(data,drafts,l1s)
+    const rows=sourceSnapshot??(pptTemplate?pptCriteriaRows(pptTemplate):buildWorkReportRows(data,drafts,l1s))
     return rows.map(row=>{const copy={...row};for(const [key]of REPORT_DATES){const match=copy[key].match(/^(20\d{2})/);if(match&&Number(match[1])!==reportYear)copy[key]=''}return copy})
-  }, [data,drafts,l1s,pptTemplate,reportYear])
-  const [edits, setEdits] = useState<ReportEdits>(() => annualReportEdits(storageBase,reportYear,legacyYear))
+  }, [data,drafts,l1s,pptTemplate,reportYear,sourceSnapshot])
+  const [edits, setEdits] = useState<ReportEdits>(() => initialDocument?.edits??annualReportEdits(storageBase,reportYear,legacyYear))
   const [cacheError, setCacheError] = useState('')
   const [view,setView]=useState<'list'|'excel'>('list')
   const reviewKey=`${storageKey}:excel`
-  const [review,setReview]=useState<ReportReviewEdits>(()=>readReview(localStorage.getItem(`${storageKey}:excel`)!==null?`${storageKey}:excel`:reportYear===legacyYear?`${storageBase}:excel`:`${storageKey}:excel`))
+  const [review,setReview]=useState<ReportReviewEdits>(()=>initialDocument?.review??readReview(localStorage.getItem(`${storageKey}:excel`)!==null?`${storageKey}:excel`:reportYear===legacyYear?`${storageBase}:excel`:`${storageKey}:excel`))
   function changeReportYear(year:number){
     if(year===reportYear)return
+    const saved=documents.find(d=>d.id===reportDocumentId(year,fileKind));if(saved){void openDocument(saved);return}
+    setDocumentId('');setSavedFingerprint('')
     setEdits(annualReportEdits(storageBase,year,legacyYear))
     const key=`${storageBase}:year:${year}:excel`
     setReview(readReview(localStorage.getItem(key)!==null?key:year===legacyYear?`${storageBase}:excel`:key))
@@ -58,7 +69,7 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
   useEffect(()=>{try{localStorage.setItem(reviewKey,JSON.stringify(review))}catch{setCacheError('엑셀 편집 내용을 저장하지 못했습니다. 화면을 닫기 전에 다운로드해 주세요.')}},[review,reviewKey])
 
   useEffect(() => { try { localStorage.setItem(storageKey, JSON.stringify(edits)); setCacheError('') } catch { setCacheError('브라우저에 작성 내용을 저장하지 못했습니다. 화면을 닫기 전에 엑셀을 다운로드해 주세요.') } }, [edits, storageKey])
-  const [excluded, setExcluded] = useState<Set<string>>(new Set())
+  const [excluded, setExcluded] = useState<Set<string>>(()=>new Set(initialDocument?.excluded??[]))
   const [query, setQuery] = useState('')
   const [activeTab,setActiveTab]=useState('')
   const [teamFilter,setTeamFilter]=useState('')
@@ -69,6 +80,7 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
   function resetFilters(){setActiveTab('');setTeamFilter('');setLv1('');setLv2('');setLv3('');setQuery('')}
 
   const [template, setTemplate] = useState<ReportTemplate | null>(null)
+  const defaultTemplate=useRef<ReportTemplate|null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const pptRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -76,7 +88,7 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
     fetch(`${import.meta.env.BASE_URL}templates/ow-work-report.xlsx`)
       .then(r=>{if(!r.ok)throw new Error('기본 OW 양식을 불러오지 못했습니다.');return r.arrayBuffer()})
       .then(bytes=>readReportTemplate(bytes,'OW업무계획.xlsx'))
-      .then(next=>{if(active)setTemplate(current=>current??next)})
+      .then(async next=>{defaultTemplate.current=next;const restored=initialDocument?.templateName?await readReportDocumentTemplate(initialDocument.id):null;if(initialDocument?.templateName&&!restored)throw new Error('저장된 엑셀 양식을 찾지 못했습니다. 양식을 다시 선택해 주세요.');if(active)setTemplate(restored??next)})
       .catch(e=>{if(active)setError(e instanceof Error?e.message:'기본 OW 양식을 불러오지 못했습니다.')})
     return ()=>{active=false}
   }, [])
@@ -152,7 +164,7 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
     try {
       const next=await readPptReportTemplate(await file.arrayBuffer(),file.name)
       const nextRows=pptCriteriaRows(next)
-      setPptTemplate(next);resetFilters();setExcluded(new Set())
+      setPptTemplate(next);setSourceSnapshot(null);resetFilters();setExcluded(new Set())
       const year=pptCriteriaYear(next);if(year)changeReportYear(year)
       setMessage(`${nextRows.length}개 업무기준을 불러왔습니다.`)
     }catch(e){setError(e instanceof Error?e.message:'PPT를 읽지 못했습니다.')}
@@ -172,6 +184,38 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
     } catch (e) { setError(e instanceof Error ? e.message : '엑셀을 만들지 못했습니다.') }
     finally { setBusy(false) }
   }
+  function documentValues(nextEdits=edits):ReportDocument{
+    return {id:reportDocumentId(reportYear,fileKind),year:reportYear,kind:fileKind,storageBase:`work-report-document:v1:${accountScope()}:${fileKind}`,updatedAt:new Date().toISOString(),ppt:pptTemplate,sourceRows:source,edits:nextEdits,review,excluded:[...excluded],templateName:template&&template.name!=='OW업무계획.xlsx'?template.name:null}
+  }
+  const documentSaved=documentId===reportDocumentId(reportYear,fileKind)&&savedFingerprint===reportDocumentFingerprint(documentValues())
+  async function saveDocument(nextEdits=edits){
+    setBusy(true);setError('')
+    try{const document=documentValues(nextEdits);await saveReportDocumentTemplate(document.id,template);setDocuments(saveReportDocument(document));setStorageBase(document.storageBase);setDocumentId(document.id);setSavedFingerprint(reportDocumentFingerprint(document));setMessage(`${reportYear}년 업무${fileKind==='plan'?'계획':'실적'}을 저장했습니다.`)}
+    catch{setError('작성본을 저장하지 못했습니다. 브라우저 저장 공간을 확인하고 엑셀을 다운로드해 주세요.')}
+    finally{setBusy(false)}
+  }
+  async function openDocument(document:ReportDocument){
+    setBusy(true);setError('')
+    try{
+      const restored=document.templateName?await readReportDocumentTemplate(document.id):defaultTemplate.current
+      if(document.templateName&&!restored)throw new Error('저장된 엑셀 양식을 찾지 못했습니다. 양식을 다시 선택해 주세요.')
+      setStorageBase(document.storageBase);setReportYear(document.year);setFileKind(document.kind);setPptTemplate(document.ppt);setSourceSnapshot(document.sourceRows);setEdits(document.edits);setReview(document.review);setExcluded(new Set(document.excluded));setDocumentId(document.id);setSavedFingerprint(reportDocumentFingerprint(document));setTemplate(restored);resetFilters();markReportDocument(document.id);setMessage(`${document.year}년 업무${document.kind==='plan'?'계획':'실적'}을 불러왔습니다.`)
+    }catch(e){setError(e instanceof Error?e.message:'작성본을 불러오지 못했습니다.')}
+    finally{setBusy(false)}
+  }
+  function changeFileKind(kind:ReportFileKind){
+    const saved=documents.find(d=>d.id===reportDocumentId(reportYear,kind))
+    if(saved){void openDocument(saved);return}
+    setFileKind(kind);setDocumentId('');setSavedFingerprint('')
+  }
+  async function createDocument(){
+    const existing=documents.find(d=>d.id===reportDocumentId(newYear,newKind))
+    if(existing){setCreating(false);await openDocument(existing);return}
+    const clean=(pptTemplate?pptCriteriaRows(pptTemplate):source).map(row=>({...row,planStart:'',planMid:'',planEnd:'',actualStart:'',actualMid:'',actualEnd:''}))
+    const document:ReportDocument={id:reportDocumentId(newYear,newKind),year:newYear,kind:newKind,storageBase:`work-report-document:v1:${accountScope()}:${newKind}`,updatedAt:new Date().toISOString(),ppt:pptTemplate,sourceRows:clean,edits:{},review:emptyReportReview(),excluded:[],templateName:template&&template.name!=='OW업무계획.xlsx'?template.name:null}
+    setBusy(true);setError('')
+    try{await saveReportDocumentTemplate(document.id,template);setDocuments(saveReportDocument(document));setCreating(false);await openDocument(document)}catch{setError('새 작성본을 만들지 못했습니다. 브라우저 저장 공간을 확인해 주세요.')}finally{setBusy(false)}
+  }
   function openEdit(row: WorkReportRow) { setFormError(''); setEditingKey(row.key); setEditCopy({ ...row, peopleInfo: { ...Object.fromEntries(people.filter(p=>normalizeReportTeam(p.team)===normalizeReportTeam(row.team)&&splitReportPeople(row.assignees).includes(p.name)).map(p=>[p.name,p.info])), ...row.peopleInfo } }) }
   function saveEdit() {
     if (!editCopy || !editingKey) return
@@ -182,22 +226,23 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
     for (const [key] of EDIT_FIELDS) if (editCopy[key] !== original[key]) Object.assign(patch, { [key]: editCopy[key] })
     patch.peopleInfo = { ...editCopy.peopleInfo }
     patch.ow = { ...editCopy.ow }
-    setEdits((old) => ({ ...old, [editingKey]: patch }));
-    setMessage('작성 내용을 이 브라우저에 저장했습니다.')
+    const nextEdits={...edits,[editingKey]:patch}
+    setEdits(nextEdits);void saveDocument(nextEdits)
     setEditingKey(null)
   }
   return <section className="space-y-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h1 className="text-xl font-semibold text-label">업무실적·업무계획</h1></div>
-      <div className="flex gap-2"><Button disabled={busy || !outputLines.length} onClick={()=>void downloadProgress()}><Download {...icSm} />추진현황 엑셀</Button><Button variant="primary" disabled={busy || !outputLines.length || !template} onClick={() => void download()}><Download {...icSm} />{busy ? '처리 중…' : `${reportYear}년 ${fileKind==='plan'?'계획':'실적'} 다운로드`}</Button></div>
+      <div className="flex flex-wrap gap-2"><Button disabled={busy||!template} onClick={()=>{setNewYear(reportYear);setNewKind(fileKind);setCreating(true)}}><Plus {...icSm}/>새로 만들기</Button><Button disabled={busy||!template} onClick={()=>void saveDocument()}><Save {...icSm}/>저장</Button><Button disabled={busy || !outputLines.length} onClick={()=>void downloadProgress()}><Download {...icSm} />추진현황 엑셀</Button><Button variant="primary" disabled={busy || !outputLines.length || !template} onClick={() => void download()}><Download {...icSm} />{busy ? '처리 중…' : `${reportYear}년 ${fileKind==='plan'?'계획':'실적'} 다운로드`}</Button></div>
     </div>
+    <div className="flex flex-wrap items-center gap-3 text-sm"><Select aria-label="저장된 작성본" value={documentId} disabled={busy||!template} onChange={e=>{const saved=documents.find(d=>d.id===e.target.value);if(saved)void openDocument(saved)}} className="h-8 min-w-56 px-2.5 text-sm"><option value="">저장된 작성본 선택</option>{documents.map(d=><option key={d.id} value={d.id}>{d.year}년 업무{d.kind==='plan'?'계획':'실적'}</option>)}</Select><span role="status" aria-label="작성본 저장 상태" className={documentSaved?'text-xs text-label-2':'text-xs text-accent'}>{documentSaved?'저장됨':'저장 필요'}</span><span className="text-xs text-label-3">이 브라우저에 보관</span></div>
     <div data-testid="report-source-bar" className="flex flex-wrap items-center gap-3 rounded-control border border-separator px-3 py-2 text-sm">
       <label htmlFor="report-year" className="flex items-center gap-2 text-label-2">연도<input id="report-year" aria-label="작성 연도" type="number" min={2000} max={2100} value={reportYear} onChange={e=>{const n=Number(e.target.value);if(n>=2000&&n<=2100)changeReportYear(n)}} className="h-8 w-20 rounded-control border border-separator bg-white px-2.5 text-sm"/></label>
-      <Select aria-label="파일 구분" value={fileKind} onChange={e=>setFileKind(e.target.value as ReportFileKind)} className="h-8 w-28 px-2.5 text-sm"><option value="plan">업무계획</option><option value="actual">업무실적</option></Select>
+      <Select aria-label="파일 구분" value={fileKind} onChange={e=>changeFileKind(e.target.value as ReportFileKind)} className="h-8 w-28 px-2.5 text-sm"><option value="plan">업무계획</option><option value="actual">업무실적</option></Select>
       <span className="h-5 border-l border-separator" aria-hidden="true"/>
       <Button disabled={busy} onClick={()=>pptRef.current?.click()}><Upload {...icSm}/>PPT {pptTemplate?'변경':'불러오기'}</Button>
       <span title={pptTemplate?.name} className="max-w-[280px] truncate text-xs text-label-2">{pptTemplate?.name??'추진현황 기준'}</span>
-      {pptTemplate&&<IconButton aria-label="PPT 기준 해제" onClick={()=>{setPptTemplate(null);resetFilters()}}><X {...icSm}/></IconButton>}
+      {pptTemplate&&<IconButton aria-label="PPT 기준 해제" onClick={()=>{setPptTemplate(null);setSourceSnapshot(null);resetFilters()}}><X {...icSm}/></IconButton>}
       <details className="relative ml-auto"><summary className="max-w-[300px] cursor-pointer truncate text-xs text-label-2">양식 설정 · <span>{template?.name==='OW업무계획.xlsx'?'기본 양식 적용됨':template?.name??'불러오는 중…'}</span></summary><div className="absolute right-0 top-full z-20 mt-2 w-80 rounded-card border border-separator bg-white p-3 shadow-pop"><p className="mb-2 break-all text-xs text-label-2">{template?.name??'기본 양식을 불러오는 중입니다.'}</p><Button disabled={busy} onClick={()=>fileRef.current?.click()}><FileSpreadsheet {...icSm}/>양식 변경</Button></div></details>
       <input ref={pptRef} type="file" accept=".pptx" className="hidden" onChange={e=>{const f=e.target.files?.[0];if(f)void loadCriteria(f)}}/>
       <input ref={fileRef} type="file" accept=".xlsx" className="hidden" onChange={e=>{const f=e.target.files?.[0];if(f)void loadTemplate(f)}}/>
@@ -235,6 +280,7 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
       </div>}
       </div>
     </div>
+    {creating&&<Modal title="새 업무 작성본 만들기" size="md" busy={busy} onClose={()=>setCreating(false)} footer={<><Button onClick={()=>setCreating(false)}>취소</Button><Button variant="primary" disabled={busy||newYear<2000||newYear>2100} onClick={()=>void createDocument()}>만들기</Button></>}><div className="grid grid-cols-2 gap-3"><label className="text-sm text-label-2">연도<input aria-label="새 작성본 연도" type="number" min={2000} max={2100} value={newYear} onChange={e=>setNewYear(Number(e.target.value))} className={inputClass}/></label><label className="text-sm text-label-2">구분<Select aria-label="새 작성본 구분" value={newKind} onChange={e=>setNewKind(e.target.value as ReportFileKind)} className="h-8 w-full px-2.5"><option value="plan">업무계획</option><option value="actual">업무실적</option></Select></label></div>{documents.some(d=>d.id===reportDocumentId(newYear,newKind))&&<p className="mt-3 text-xs text-label-2">같은 연도·구분의 작성본이 있어 불러옵니다.</p>}</Modal>}
     {editingKey && editCopy && <Modal title="업무 내용·계획·실적 작성" size="report" onClose={()=>setEditingKey(null)} sub="보고서용 내용입니다. 추진현황 원본은 바뀌지 않습니다." footer={<><Button variant="ghost" onClick={()=>{const r=source.find(r=>r.key===editingKey);if(r)setEditCopy(reportRowDefaults({...r},people,!!template?.fields?.includes('Z')))}}><RotateCcw {...icSm} />원본으로 되돌리기</Button><Button onClick={()=>setEditingKey(null)}>취소</Button><Button variant="primary" disabled={!editCopy.task.trim()} onClick={saveEdit}>작성 내용 저장</Button></>}>
       {formError && <p role="alert" className="mb-4 text-sm text-danger">{formError}</p>}
       <WorkReportForm row={editCopy} onChange={setEditCopy} people={people} template={template}/>

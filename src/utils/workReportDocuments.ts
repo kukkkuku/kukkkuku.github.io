@@ -1,0 +1,45 @@
+import { accountScope } from './accountScope'
+import type { ReportEdits, WorkReportRow } from './workReport'
+import type { PptReportTemplate } from './pptReportTemplate'
+import type { ReportReviewEdits } from './workReportReview'
+import type { ReportFileKind } from './workReportAnnual'
+import { readReportTemplate, type ReportTemplate } from './workReportExcel'
+
+export interface ReportDocument {
+  id:string; year:number; kind:ReportFileKind; storageBase:string; updatedAt:string
+  ppt:PptReportTemplate|null; sourceRows:WorkReportRow[]; edits:ReportEdits; review:ReportReviewEdits; excluded:string[]; templateName:string|null
+}
+const listKey=()=>`work-report-documents:v1:${accountScope()}`
+const activeKey=()=>`${listKey()}:active`
+export const reportDocumentId=(year:number,kind:ReportFileKind)=>`${year}:${kind}`
+export function readReportDocuments():ReportDocument[]{
+  try{const value=JSON.parse(localStorage.getItem(listKey())??'[]');return Array.isArray(value)?value.filter(d=>d&&Number.isInteger(d.year)&&['plan','actual'].includes(d.kind)&&Array.isArray(d.sourceRows)&&d.edits&&d.review&&Array.isArray(d.excluded)).sort((a,b)=>b.year-a.year||a.kind.localeCompare(b.kind)):[]}catch{return []}
+}
+export function activeReportDocument():ReportDocument|null{
+  try{return readReportDocuments().find(d=>d.id===localStorage.getItem(activeKey()))??null}catch{return null}
+}
+export function markReportDocument(id:string){localStorage.setItem(activeKey(),id)}
+export function saveReportDocument(document:ReportDocument){
+  const next=[...readReportDocuments().filter(d=>d.id!==document.id),document]
+  localStorage.setItem(listKey(),JSON.stringify(next));markReportDocument(document.id)
+  return next.sort((a,b)=>b.year-a.year||a.kind.localeCompare(b.kind))
+}
+export function reportDocumentFingerprint(document:Pick<ReportDocument,'year'|'kind'|'ppt'|'sourceRows'|'edits'|'review'|'excluded'|'templateName'>){
+  return JSON.stringify([document.year,document.kind,document.ppt,document.sourceRows,document.edits,document.review,document.excluded,document.templateName])
+}
+function templateStore<T>(mode:IDBTransactionMode,operation:(store:IDBObjectStore)=>IDBRequest<T>):Promise<T>{
+  return new Promise((resolve,reject)=>{
+    const open=indexedDB.open('pace-work-report-templates',1)
+    open.onupgradeneeded=()=>open.result.createObjectStore('templates')
+    open.onerror=()=>reject(open.error)
+    open.onsuccess=()=>{const db=open.result,tx=db.transaction('templates',mode),request=operation(tx.objectStore('templates'));let result:T;request.onsuccess=()=>{result=request.result};tx.oncomplete=()=>{db.close();resolve(result)};tx.onerror=()=>{db.close();reject(tx.error)};tx.onabort=()=>{db.close();reject(tx.error)}}
+  })
+}
+const templateKey=(id:string)=>`${accountScope()}:${id}`
+export async function saveReportDocumentTemplate(id:string,template:ReportTemplate|null){
+  if(template&&template.name!=='OW업무계획.xlsx')await templateStore('readwrite',store=>store.put({name:template.name,bytes:template.bytes},templateKey(id)))
+}
+export async function readReportDocumentTemplate(id:string):Promise<ReportTemplate|null>{
+  const saved=await templateStore<{name:string;bytes:ArrayBuffer}|undefined>('readonly',store=>store.get(templateKey(id)))
+  return saved?readReportTemplate(saved.bytes,saved.name):null
+}
