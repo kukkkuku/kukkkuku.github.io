@@ -1,6 +1,6 @@
-// PPT의 원래 표를 엑셀로 옮긴다. 임의 OW 열을 추가하거나 추진현황 값으로 덮어쓰지 않는다.
+// PPT 업무기준을 읽고 담당팀마다 독립된 입력 항목을 만든다.
 import JSZip from 'jszip'
-import type { WorkReportRow } from './workReport'
+import { normalizeReportTeam, type WorkReportRow } from './workReport'
 const A = 'http://schemas.openxmlformats.org/drawingml/2006/main'
 const P = 'http://schemas.openxmlformats.org/presentationml/2006/main'
 export interface PptReportCell { text: string; rowSpan: number; colSpan: number; continued: boolean; fill?: string; color?: string; size?: number; font?: string; bold?: boolean; align?: string }
@@ -43,11 +43,12 @@ export function pptCriteriaRows(template: PptReportTemplate): WorkReportRow[] {
       const values = cells.map((c,i) => c.continued ? inherited[i] ?? '' : (inherited[i] = c.text))
       if (!values[4]?.trim()) return
       const category = values[1].replace(/\s+/g, ' ').trim()
-      result.push({ key: `ppt:${template.name}:${table.name}:${index}`, sourceRow: index + 1,
+      const teams = splitPptTeams(values[5])
+      for(const team of teams.length?teams:[''])result.push({ key: `ppt:${template.name}:${table.name}:${index}${teams.length>1?`:team:${encodeURIComponent(normalizeReportTeam(team))}`:''}`, sourceRow: index + 1,
         area: category.match(/SW\s*디자인|브랜드\s*디자인|제품\s*디자인/)?.[0].replace(/\s/g,'') ?? '',
         category, focus: values[3].trim() === '중점', group: values[2].replace(/\s+/g,' ').trim(), task: values[4],
         type: values[3].trim() === '중점' ? '과제' : ['일상','일반'].includes(values[3].trim()) ? '일반' : '',
-        team: values[5], assignees: '', status: '', planStart: '', planMid: '', planEnd: '', actualStart: '', actualMid: '', actualEnd: '', months: [],
+        team, assignees: '', status: '', planStart: '', planMid: '', planEnd: '', actualStart: '', actualMid: '', actualEnd: '', months: [],
         sourceNote: [values[0], values[6]].filter(Boolean).join(' · '), ow: {C:'',R:''},
       })
     })
@@ -58,4 +59,13 @@ export function pptCriteriaYear(template: PptReportTemplate): number | null {
   const text = template.tables.flatMap(t=>t.titles).join(' ')
   const match = text.match(/(20\d{2}|[’']\d{2})\s*년/)
   return match ? Number(match[1].replace(/[’']/,'20')) : null
+}
+
+export function splitPptTeams(value:string):string[]{
+  const teams=new Map<string,string>()
+  for(const part of value.split(/[,，、/／\n;；·ㆍ&＆]+/)){
+    const name=part.replace(/\s+/g,' ').trim()
+    if(name&&!teams.has(normalizeReportTeam(name)))teams.set(normalizeReportTeam(name),name)
+  }
+  return [...teams.values()]
 }
