@@ -1,8 +1,12 @@
 // 가운데 작은 창(팝업) 틀: 제목 · ✕ · 본문 · 아래 버튼 줄. Esc · 바깥 누르면 닫힘(busy면 안 닫힘)
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import IconButton from '../IconButton'
 import { ic } from './icon'
+
+let openModals = 0
+let originalBodyOverflow = ''
 
 const WIDTH = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-4xl' } as const
 
@@ -23,15 +27,36 @@ export default function Modal({
   size?: keyof typeof WIDTH
   busy?: boolean
 }) {
+  const overlayRef = useRef<HTMLDivElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if(openModals++===0){originalBodyOverflow=document.body.style.overflow;document.body.style.overflow='hidden'}
+    const previous=document.activeElement instanceof HTMLElement?document.activeElement:null
+    dialogRef.current?.focus({preventScroll:true})
+    const overlay=overlayRef.current
+    const wheel=(e:WheelEvent)=>{
+      let node=e.target instanceof Element?e.target:null
+      while(node&&node!==overlay){
+        if(node instanceof HTMLElement){
+          const style=getComputedStyle(node)
+          if(/auto|scroll/.test(style.overflowY)&&((e.deltaY<0&&node.scrollTop>0)||(e.deltaY>0&&node.scrollTop+node.clientHeight<node.scrollHeight-1)))return
+        }
+        node=node.parentElement
+      }
+      e.preventDefault()
+    }
+    overlay?.addEventListener('wheel',wheel,{passive:false})
+    return ()=>{overlay?.removeEventListener('wheel',wheel);if(--openModals===0)document.body.style.overflow=originalBodyOverflow;previous?.focus({preventScroll:true})}
+  },[])
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose()
     document.addEventListener('keydown', key)
     return () => document.removeEventListener('keydown', key)
   }, [busy, onClose])
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div role="dialog" aria-modal="true" className={`flex max-h-[94vh] w-full ${WIDTH[size]} flex-col rounded-[var(--r-dialog)] bg-white shadow-dialog`}>
-        <div className="flex items-start gap-3 px-5 pb-1 pt-4">
+  return createPortal(
+    <div ref={overlayRef} className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} className={`flex max-h-[94dvh] w-full ${WIDTH[size]} flex-col overflow-hidden rounded-[var(--r-dialog)] outline-none bg-white shadow-dialog`}>
+        <div className="flex shrink-0 items-start gap-3 px-5 pb-1 pt-4">
           <div className="min-w-0 flex-1">
             <h3 className="text-[length:calc(16px*var(--ui-fs,1))] font-semibold text-label">{title}</h3>
             {sub && <p className="mt-0.5 text-[length:calc(13.5px*var(--ui-fs,1))] text-label-2">{sub}</p>}
@@ -40,9 +65,9 @@ export default function Modal({
             <X {...ic} />
           </IconButton>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3">{children}</div>
-        {footer && <div className="flex items-center justify-end gap-2 border-t border-separator px-5 py-3">{footer}</div>}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-3">{children}</div>
+        {footer && <div className="flex shrink-0 items-center justify-end gap-2 border-t border-separator px-5 py-3">{footer}</div>}
       </div>
-    </div>
+    </div>, document.body
   )
 }
