@@ -4,7 +4,7 @@ import { normalizeReportTeam, splitReportPeople, type WorkReportRow } from './wo
 
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 export interface ReportPerson { name: string; team: string; info: Record<string,string> }
-export interface ReportTemplate { people?: ReportPerson[]; options?: Record<string,string[]>; bytes: ArrayBuffer; sheetName: string; sheetPath: string; name: string; headerRows: number }
+export interface ReportTemplate { fields?: string[]; people?: ReportPerson[]; options?: Record<string,string[]>; bytes: ArrayBuffer; sheetName: string; sheetPath: string; name: string; headerRows: number }
 const text = (c: ExcelJS.Cell) => c.text.replace(/\s/g, '')
 export async function readReportTemplate(bytes: ArrayBuffer, name: string): Promise<ReportTemplate> {
   const wb = new ExcelJS.Workbook()
@@ -26,7 +26,8 @@ export async function readReportTemplate(bytes: ArrayBuffer, name: string): Prom
     if(team&&person){const key=JSON.stringify([team,person]);if(!people.has(key))people.set(key,{name:person,team,info:Object.fromEntries(['L','M','P','Q'].map(c=>[c,row.getCell(c).text.trim()]))})}
     for(const c of ['Z','AA']){const value=row.getCell(c).text.trim();if(value && !options[c]?.includes(value))options[c]=[...(options[c]??[]),value]}
   })
-  return { people:[...people.values()], options, bytes, sheetName: sheet.name, sheetPath, name, headerRows: 2 }
+  const fields=['Z','AA','AB'].filter(c=>[1,2].some(n=>sheet.getCell(`${c}${n}`).text.trim()))
+  return { fields, people:[...people.values()], options, bytes, sheetName: sheet.name, sheetPath, name, headerRows: 2 }
 }
 function xml(s: string) {
   const d = new DOMParser().parseFromString(s, 'application/xml')
