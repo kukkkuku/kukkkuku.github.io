@@ -3,6 +3,7 @@ import { effectiveCells, effectiveField, type Drafts, type ProgressData, type Pr
 import { exportRows } from './progressExport'
 
 export interface WorkReportRow {
+  peopleInfo?: Record<string,Record<string,string>>
   focus?: boolean
   sourceNote?: string
   ow?: Record<string, string>

@@ -12,6 +12,10 @@ import { buildWorkReportExcel, readReportTemplate, reportValues, type ReportTemp
 import { readPptReportTemplate, pptCriteriaRows, pptCriteriaYear, type PptReportTemplate } from '../../utils/pptReportTemplate'
 import { workReportToProgress } from '../../utils/workReportProgress'
 import { downloadProgressExcel } from '../../utils/progressExport'
+import { useAccessData } from '../../hooks/useAccessData'
+import WorkReportForm, { REPORT_DATES } from './WorkReportForm'
+import { splitReportPeople } from '../../utils/workReport'
+import type { ReportPerson } from '../../utils/workReportExcel'
 import type { Drafts, ProgressData } from '../../utils/progressBoard'
 
 const inputClass = 'h-8 w-full rounded-control border border-separator bg-white px-2.5 text-sm'
@@ -43,7 +47,14 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [editingKey, setEditingKey] = useState<string | null>(null)
+  const { data: access } = useAccessData(false)
+  const [formError, setFormError] = useState('')
   const [editCopy, setEditCopy] = useState<WorkReportRow | null>(null)
+  const personMap = new Map<string, ReportPerson>()
+  for(const p of template?.people??[])personMap.set(`${normalizeReportTeam(p.team)}|${p.name}`,p)
+  for(const p of access?.users??[])if(p.team&&p.name){const key=`${normalizeReportTeam(p.team)}|${p.name}`;if(!personMap.has(key))personMap.set(key,{name:p.name,team:p.team,info:{}})}
+  for(const row of source)for(const name of splitReportPeople(row.assignees)){const key=`${normalizeReportTeam(row.team)}|${name}`;if(row.team&&!personMap.has(key))personMap.set(key,{name,team:row.team,info:{}})}
+  const people=[...personMap.values()]
   const rows = source.map((r) => ({ ...r, ...edits[r.key], key: r.key, months: r.months }))
   const categories = [...new Set([...sourceCategories, ...rows.map((r) => r.category)])]
   const teams = new Map(rows.filter((r) => r.team.trim()).map((r) => [normalizeReportTeam(r.team), r.team]))
@@ -85,13 +96,15 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
     } catch (e) { setError(e instanceof Error ? e.message : '엑셀을 만들지 못했습니다.') }
     finally { setBusy(false) }
   }
-  function openEdit(row: WorkReportRow) { setEditingKey(row.key); setEditCopy({ ...row }) }
+  function openEdit(row: WorkReportRow) { setFormError(''); setEditingKey(row.key); setEditCopy({ ...row, peopleInfo: { ...Object.fromEntries(people.filter(p=>normalizeReportTeam(p.team)===normalizeReportTeam(row.team)&&splitReportPeople(row.assignees).includes(p.name)).map(p=>[p.name,p.info])), ...row.peopleInfo } }) }
   function saveEdit() {
     if (!editCopy || !editingKey) return
+    for(const [key,label] of REPORT_DATES){const value=editCopy[key];if(value&&!/^\d{4}-\d{2}-\d{2}$/.test(value)){setFormError(`${label}은 날짜를 선택해 주세요.`);return}}
     const original = source.find((r) => r.key === editingKey)
     if (!original) { setError('원본에서 삭제된 업무입니다. 목록을 다시 확인해 주세요.'); setEditingKey(null); return }
     const patch: Partial<WorkReportRow> = {}
     for (const [key] of EDIT_FIELDS) if (editCopy[key] !== original[key]) Object.assign(patch, { [key]: editCopy[key] })
+    patch.peopleInfo = { ...editCopy.peopleInfo }
     patch.ow = { ...editCopy.ow }
     setEdits((old) => ({ ...old, [editingKey]: patch }));
     setPickedCategories((old) => old.includes(editCopy.category) ? old : [...old, editCopy.category])
@@ -139,8 +152,8 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
       </div>
     </div>
     {editingKey && editCopy && <Modal title="업무 내용·계획·실적 작성" size="lg" onClose={()=>setEditingKey(null)} sub="보고서용 내용입니다. 추진현황 원본은 바뀌지 않습니다." footer={<><Button variant="ghost" onClick={()=>{const r=source.find(r=>r.key===editingKey);if(r)setEditCopy({...r})}}><RotateCcw {...icSm} />원본으로 되돌리기</Button><Button onClick={()=>setEditingKey(null)}>취소</Button><Button variant="primary" disabled={!editCopy.task.trim()} onClick={saveEdit}>작성 내용 저장</Button></>}>
-      <div className="grid gap-4 md:grid-cols-2">{EDIT_FIELDS.map(([key,label])=><label key={key} className={`text-sm text-label-2 ${key==='task'||key==='actualMid'?'md:col-span-2':''}`}>{label}{key==='type'?<Select aria-label={label} value={editCopy.type} onChange={(e)=>setEditCopy({...editCopy,type:e.target.value})} className="mt-1 h-8 w-full px-2.5"><option value="">미입력</option><option value="과제">과제</option><option value="일반">일반</option></Select>:<textarea aria-label={label} value={String(editCopy[key]??'')} onChange={(e)=>setEditCopy({...editCopy,[key]:e.target.value})} rows={key==='actualMid'?3:1} className="mt-1 w-full resize-y rounded-control border border-separator bg-white px-2.5 py-2 text-sm text-label" />}</label>)}</div>
-      <details className="mt-5 border-t border-separator pt-4"><summary className="cursor-pointer text-sm font-medium text-label">조직·인사·공수·성과지표 입력</summary><div className="mt-4 grid gap-4 md:grid-cols-3">{[['B','구분'],['C','본부/공통'],['I','난이도'],['J','중요도'],['K','신규/개선'],['L','본부'],['M','실'],['P','직급'],['Q','직책'],['R','수행/점검'],['S','경력'],['T','희망'],['U','지시'],['V','교육'],['W','단위업무시간'],['X','반복주기'],['Y','연간소요시간'],['Z','성과지표'],['AA','단위'],['AB','년목표']].map(([col,label])=><label key={col} className="text-sm text-label-2">{label}<input aria-label={label} className={`${inputClass} mt-1 text-label`} value={editCopy.ow?.[col]??''} onChange={e=>setEditCopy({...editCopy,ow:{...editCopy.ow,[col]:e.target.value}})}/></label>)}</div><p className="mt-3 text-xs text-label-2">연간소요시간을 비워 두면 단위업무시간 × 반복주기로 계산합니다. 담당자별로 서로 다른 값이 필요하면 엑셀에서 행별로 보완해 주세요.</p></details>
+      {formError && <p role="alert" className="mb-4 text-sm text-danger">{formError}</p>}
+      <WorkReportForm row={editCopy} onChange={setEditCopy} people={people} template={template}/>
     </Modal>}
   </section>
 }

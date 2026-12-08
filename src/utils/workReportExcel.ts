@@ -1,9 +1,10 @@
 import ExcelJS from 'exceljs'
 import JSZip from 'jszip'
-import { splitReportPeople, type WorkReportRow } from './workReport'
+import { normalizeReportTeam, splitReportPeople, type WorkReportRow } from './workReport'
 
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
-export interface ReportTemplate { bytes: ArrayBuffer; sheetName: string; sheetPath: string; name: string; headerRows: number }
+export interface ReportPerson { name: string; team: string; info: Record<string,string> }
+export interface ReportTemplate { people?: ReportPerson[]; options?: Record<string,string[]>; bytes: ArrayBuffer; sheetName: string; sheetPath: string; name: string; headerRows: number }
 const text = (c: ExcelJS.Cell) => c.text.replace(/\s/g, '')
 export async function readReportTemplate(bytes: ArrayBuffer, name: string): Promise<ReportTemplate> {
   const wb = new ExcelJS.Workbook()
@@ -17,7 +18,15 @@ export async function readReportTemplate(bytes: ArrayBuffer, name: string): Prom
   const target = Array.from(rels.getElementsByTagName('Relationship')).find((r) => r.getAttribute('Id') === id)?.getAttribute('Target')
   if (!target) throw new Error('양식의 워크시트를 찾을 수 없습니다.')
   const sheetPath = target.startsWith('/') ? target.slice(1) : `xl/${target.replace(/^\.\//, '')}`
-  return { bytes, sheetName: sheet.name, sheetPath, name, headerRows: 2 }
+  const people = new Map<string, ReportPerson>()
+  const options: Record<string,string[]> = {}
+  sheet.eachRow((row,n) => {
+    if(n<3)return
+    const team=row.getCell('N').text.trim(), person=row.getCell('O').text.trim()
+    if(team&&person){const key=JSON.stringify([team,person]);if(!people.has(key))people.set(key,{name:person,team,info:Object.fromEntries(['L','M','P','Q'].map(c=>[c,row.getCell(c).text.trim()]))})}
+    for(const c of ['Z','AA']){const value=row.getCell(c).text.trim();if(value && !options[c]?.includes(value))options[c]=[...(options[c]??[]),value]}
+  })
+  return { people:[...people.values()], options, bytes, sheetName: sheet.name, sheetPath, name, headerRows: 2 }
 }
 function xml(s: string) {
   const d = new DOMParser().parseFromString(s, 'application/xml')
@@ -40,8 +49,14 @@ export function reportValues(rows: WorkReportRow[], splitPeople: boolean): (stri
         let index = 0; for (const ch of col) index = index * 26 + ch.charCodeAt(0) - 64
         if (index >= 1 && index <= 34) v[index - 1] = ['W','X','Y','AB'].includes(col) && value.trim() && Number.isFinite(Number(value)) ? Number(value) : value || null
       }
+      for(const [col,value] of Object.entries(r.peopleInfo?.[person]??{})){let index=0;for(const ch of col)index=index*26+ch.charCodeAt(0)-64;if(index>=1&&index<=34)v[index-1]=value||null}
       if ((v[24] === null || v[24] === '') && typeof v[22] === 'number' && typeof v[23] === 'number') v[24] = v[22] * v[23]
       v[28] = r.planStart; v[29] = r.planMid; v[30] = r.planEnd; v[31] = r.actualStart; v[32] = r.actualMid; v[33] = r.actualEnd
+      for(let index=28;index<34;index++){
+        const value=v[index];if(typeof value!=='string')continue
+        const m=value.match(/^(20\d{2})-(\d{2})-(\d{2})$/)
+        if(m){const day=new Date(Date.UTC(Number(m[1]),Number(m[2])-1,Number(m[3])));if(day.getUTCFullYear()===Number(m[1])&&day.getUTCMonth()===Number(m[2])-1&&day.getUTCDate()===Number(m[3]))v[index]=day.getTime()/86400000+25569}
+      }
       return v
     })
   }).map((r, i) => { r[0] = i + 1; return r })
@@ -87,5 +102,6 @@ async function fillTemplate(template: ReportTemplate, values: (string | number |
 export async function buildWorkReportExcel(rows: WorkReportRow[], splitPeople: boolean, template: ReportTemplate | null): Promise<Blob> {
   if (!rows.length) throw new Error('다운로드할 업무를 선택해 주세요.')
   if (!template) throw new Error('기존 엑셀 양식을 먼저 불러와 주세요.')
-  return fillTemplate(template, reportValues(rows, splitPeople))
+  const enriched=rows.map(row=>({...row,peopleInfo:{...Object.fromEntries((template.people??[]).filter(p=>normalizeReportTeam(p.team)===normalizeReportTeam(row.team)&&splitReportPeople(row.assignees).includes(p.name)).map(p=>[p.name,p.info])),...row.peopleInfo}}))
+  return fillTemplate(template, reportValues(enriched, splitPeople))
 }
