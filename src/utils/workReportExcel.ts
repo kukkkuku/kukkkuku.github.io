@@ -1,3 +1,4 @@
+import { canonicalReportTeam } from './reportTeams'
 import ExcelJS from 'exceljs'
 import JSZip from 'jszip'
 import { normalizeReportTeam, splitReportPeople, type WorkReportRow } from './workReport'
@@ -45,7 +46,7 @@ export function reportValues(rows: WorkReportRow[], splitPeople: boolean): (stri
     return (names.length ? names : ['']).map((person) => {
       const v: (string | number | null)[] = Array(34).fill(null)
       v[1] = r.area; v[2] = '본부'; v[3] = r.category; v[4] = r.group; v[5] = r.task; v[6] = r.type; v[7] = r.group
-      v[13] = r.team; v[14] = person; v[17] = '수행'
+      v[13] = canonicalReportTeam(r.team); v[14] = person; v[17] = '수행'
       for (const [col, value] of Object.entries(r.ow ?? {})) {
         let index = 0; for (const ch of col) index = index * 26 + ch.charCodeAt(0) - 64
         if (index >= 1 && index <= 34) v[index - 1] = ['W','X','Y','AB'].includes(col) && value.trim() && Number.isFinite(Number(value)) ? Number(value) : value || null
@@ -117,4 +118,10 @@ export async function buildWorkReportExcel(rows: WorkReportRow[], splitPeople: b
   if (!template) throw new Error('기존 엑셀 양식을 먼저 불러와 주세요.')
   const enriched=rows.map(row=>({...row,peopleInfo:{...Object.fromEntries((template.people??[]).filter(p=>normalizeReportTeam(p.team)===normalizeReportTeam(row.team)&&splitReportPeople(row.assignees).includes(p.name)).map(p=>[p.name,p.info])),...row.peopleInfo}}))
   return fillTemplate(template, reportValues(enriched, splitPeople))
+}
+
+export async function buildWorkReportExcelValues(template:ReportTemplate|null,values:(string|number|null)[][]):Promise<Blob>{
+  if(!template)throw new Error('엑셀 양식을 불러오지 못했습니다.')
+  if(!values.length)throw new Error('다운로드할 행이 없습니다.')
+  return fillTemplate(template,values)
 }

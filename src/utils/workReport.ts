@@ -1,3 +1,4 @@
+import { canonicalReportTeam } from './reportTeams'
 // 업무실적·계획 작성용 복사본. 추진현황과 그 편집 상태에는 쓰지 않는다.
 import { effectiveCells, effectiveField, type Drafts, type ProgressData, type ProgressRow } from './progressBoard'
 import { exportRows } from './progressExport'
@@ -26,7 +27,7 @@ export interface WorkReportRow {
   months: number[]
 }
 export type ReportEdits = Record<string, Partial<WorkReportRow>>
-export const normalizeReportTeam = (s: string) => s.replace(/\s/g, '').replace(/팀$/, '').replace(/oneplatformt$/i, 'OnePlatform').toLocaleLowerCase()
+export const normalizeReportTeam = (s: string) => canonicalReportTeam(s).replace(/\s/g, '').replace(/팀$/, '').toLocaleLowerCase()
 const clean = (s: string) => s.replace(/\s+/g, ' ').trim()
 export function reportSourceKey(data: ProgressData) {
   return JSON.stringify([data.spreadsheetId ?? data.source, data.tabTitle, data.year])
@@ -59,3 +60,14 @@ export function filterWorkReport(rows: WorkReportRow[], categories: string[], te
     && (r.months.length ? r.months.some((m) => m >= from && m <= to) : includeUndated))
 }
 export const splitReportPeople = (s: string) => [...new Set(s.split(/[,，/\n·]+/).map((p) => p.trim()).filter(Boolean))]
+
+// 별칭이 통일되어 팀 행 키가 바뀌어도 앞서 작성한 내용을 이어 쓴다.
+export function reportEditsFor(row:WorkReportRow,edits:ReportEdits):Partial<WorkReportRow>{
+  if(edits[row.key])return edits[row.key]
+  const base=row.key.replace(/:team:.*$/,'')
+  for(const [key,patch]of Object.entries(edits)){
+    if(!key.startsWith(`${base}:team:`))continue
+    try{if(normalizeReportTeam(decodeURIComponent(key.slice(key.indexOf(':team:')+6)))===normalizeReportTeam(row.team))return patch}catch{/* 예전 키가 잘못된 경우 건너뛴다. */}
+  }
+  return {}
+}

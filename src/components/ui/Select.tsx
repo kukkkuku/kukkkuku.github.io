@@ -75,7 +75,13 @@ export default function Select({ value, onChange, children, className = '', disa
   }
 
   useLayoutEffect(() => {
-    if (open) menuRef.current?.querySelector('[data-hi="true"]')?.scrollIntoView({ block: 'nearest' })
+    if(!open)return
+    const menu=menuRef.current
+    const item=menu?.querySelector<HTMLElement>('[data-hi="true"]')
+    if(!menu||!item)return
+    // 선택 항목 때문에 팝업이나 배경까지 스크롤되지 않게 메뉴 내부만 이동한다.
+    if(item.offsetTop<menu.scrollTop)menu.scrollTop=item.offsetTop
+    else if(item.offsetTop+item.offsetHeight>menu.scrollTop+menu.clientHeight)menu.scrollTop=item.offsetTop+item.offsetHeight-menu.clientHeight
   }, [open, hi])
   useEffect(() => {
     if (!open) return
@@ -83,14 +89,15 @@ export default function Select({ value, onChange, children, className = '', disa
       const t = e.target as Node
       if (!menuRef.current?.contains(t) && !btnRef.current?.contains(t)) setOpen(false)
     }
-    const away = (e: Event) => !menuRef.current?.contains(e.target as Node) && setOpen(false)
+    const away = (e: Event) => { if(!menuRef.current?.contains(e.target as Node))place() }
+    const resized=()=>setOpen(false)
     window.addEventListener('mousedown', out)
     window.addEventListener('scroll', away, true)
-    window.addEventListener('resize', away)
+    window.addEventListener('resize', resized)
     return () => {
       window.removeEventListener('mousedown', out)
       window.removeEventListener('scroll', away, true)
-      window.removeEventListener('resize', away)
+      window.removeEventListener('resize', resized)
     }
   }, [open])
 

@@ -1,14 +1,17 @@
+import { canonicalReportTeam } from '../../utils/reportTeams'
+import WorkReportExcelView from './WorkReportExcelView'
+import { reportExcelLines, applyReportReview, reportReviewValues, reportReviewToTasks, emptyReportReview, type ReportReviewEdits, type ReportExcelLine } from '../../utils/workReportReview'
 import { readReportMembers, reportRowDefaults } from '../../utils/workReportDefaults'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Download, FileSpreadsheet, Pencil, RotateCcw, Upload, X } from 'lucide-react'
+import { Download, FileSpreadsheet, Pencil, RotateCcw, Upload, X, List, Table2 } from 'lucide-react'
 import Button from '../Button'
 import IconButton from '../IconButton'
 import Modal from '../ui/Modal'
 import { icSm } from '../ui/icon'
 import { accountScope } from '../../utils/accountScope'
 import { saveGeneratedExcel } from '../../utils/localSave'
-import { buildWorkReportRows, normalizeReportTeam, reportSourceKey, type ReportEdits, type WorkReportRow } from '../../utils/workReport'
-import { buildWorkReportExcel, readReportTemplate, reportValues, type ReportTemplate } from '../../utils/workReportExcel'
+import { buildWorkReportRows, reportEditsFor, normalizeReportTeam, reportSourceKey, type ReportEdits, type WorkReportRow } from '../../utils/workReport'
+import { buildWorkReportExcelValues, readReportTemplate, type ReportTemplate } from '../../utils/workReportExcel'
 import { readPptReportTemplate, pptCriteriaRows, pptCriteriaYear, type PptReportTemplate } from '../../utils/pptReportTemplate'
 import { workReportToProgress } from '../../utils/workReportProgress'
 import { downloadProgressExcel } from '../../utils/progressExport'
@@ -28,9 +31,13 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
   const [reportYear, setReportYear] = useState(data.year ?? new Date().getFullYear())
   const storageKey = `work-report:v1:${accountScope()}:${reportSourceKey(data)}`
   const source = useMemo(() => pptTemplate ? pptCriteriaRows(pptTemplate) : buildWorkReportRows(data, drafts, l1s), [data, drafts, l1s, pptTemplate])
-  const splitPeople = true
   const [edits, setEdits] = useState<ReportEdits>(() => readEdits(storageKey))
   const [cacheError, setCacheError] = useState('')
+  const [view,setView]=useState<'list'|'excel'>('list')
+  const reviewKey=`${storageKey}:excel`
+  const [review,setReview]=useState<ReportReviewEdits>(()=>{try{const value=JSON.parse(localStorage.getItem(reviewKey)??'null');return value&&value.patches&&Array.isArray(value.removed)&&Array.isArray(value.added)?value:emptyReportReview()}catch{return emptyReportReview()}})
+  useEffect(()=>{try{localStorage.setItem(reviewKey,JSON.stringify(review))}catch{setCacheError('엑셀 편집 내용을 저장하지 못했습니다. 화면을 닫기 전에 다운로드해 주세요.')}},[review,reviewKey])
+
   useEffect(() => { try { localStorage.setItem(storageKey, JSON.stringify(edits)); setCacheError('') } catch { setCacheError('브라우저에 작성 내용을 저장하지 못했습니다. 화면을 닫기 전에 엑셀을 다운로드해 주세요.') } }, [edits, storageKey])
   const [excluded, setExcluded] = useState<Set<string>>(new Set())
   const [query, setQuery] = useState('')
@@ -55,17 +62,46 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
   const [editCopy, setEditCopy] = useState<WorkReportRow | null>(null)
   const personMap = new Map<string, ReportPerson>()
   for(const p of template?.people??[])personMap.set(`${normalizeReportTeam(p.team)}|${p.name}`,p)
-  for(const p of access?.users??[])if(p.team&&p.name){const key=`${normalizeReportTeam(p.team)}|${p.name}`;if(!personMap.has(key))personMap.set(key,{name:p.name,team:p.team,info:p.role==='leader'?{Q:'팀장'}:{}})}
   for(const p of readReportMembers()){
-    const key=`${normalizeReportTeam(p.team)}|${p.name}`
-    personMap.set(key,{...p,info:{...personMap.get(key)?.info,...p.info}})
+    const team=canonicalReportTeam(p.team),key=`${normalizeReportTeam(team)}|${p.name}`
+    personMap.set(key,{...p,team,info:{...personMap.get(key)?.info,...p.info}})
   }
-  for(const row of source)for(const name of splitReportPeople(row.assignees)){const key=`${normalizeReportTeam(row.team)}|${name}`;if(row.team&&!personMap.has(key))personMap.set(key,{name,team:row.team,info:{}})}
+  const supplementalPeople=new Map(personMap)
+  if(access?.users.length)personMap.clear()
+  for(const p of access?.users??[])if(p.team&&p.name){
+    const team=canonicalReportTeam(p.team),key=`${normalizeReportTeam(team)}|${p.name}`
+    const title=p.memo?.match(/연구소장|실장|팀장/)?.[0]??(p.role==='leader'?'팀장':'팀원')
+    const grade=p.memo?.match(/G[4-7]|대리|과장|차장|부장|상무|전무/)?.[0]
+    const mapped=grade?({G4:'대리',G5:'과장',G6:'차장',G7:'부장'} as Record<string,string>)[grade]??grade:''
+    personMap.set(key,{name:p.name,team,info:{...supplementalPeople.get(key)?.info,Q:title,...(mapped?{P:mapped}:{})}})
+  }
+  if(!access?.users.length)for(const row of source)for(const name of splitReportPeople(row.assignees)){const key=`${normalizeReportTeam(row.team)}|${name}`;if(row.team&&!personMap.has(key))personMap.set(key,{name,team:row.team,info:{}})}
   const people=[...personMap.values()]
-  const rows = source.map((r) => reportRowDefaults({ ...r, ...edits[r.key], key: r.key, months: r.months }, people, !!template?.fields?.includes('Z')))
+  const rows = source.map((r) => reportRowDefaults({ ...r, ...reportEditsFor(r,edits), key: r.key, months: r.months }, people, !!template?.fields?.includes('Z')))
   const filtered = rows.filter((r) => !query.trim() || `${r.task} ${r.group} ${r.team} ${r.assignees}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
   const selected = filtered.filter((r) => !excluded.has(r.key))
-  const selectedCount = reportValues(selected, splitPeople).length
+  const baseExcel=reportExcelLines(selected,people.find(p=>p.name==='김의석'&&p.info.Q==='연구소장'))
+  const excelLines=applyReportReview(baseExcel,review)
+  const selectedCount=excelLines.length
+  function editExcelCell(id:string,col:number,value:string){
+    const extra:Record<number,string>=col===25?(value==='만족도'?{26:'점',27:'100'}:value==='달성률'?{26:'%',27:'100'}:{}):col===16?{17:/팀장|실장|연구소장/.test(value)?'점검':'수행'}:{}
+    setReview(old=>({...old,patches:{...old.patches,[id]:{...old.patches[id],...extra,[col]:value}}}))
+  }
+  function addExcelLine(after?:ReportExcelLine){
+    const id=`manual:${crypto.randomUUID()}`
+    const basis=after?.supervisor?excelLines.find(r=>!r.supervisor&&r.sourceKey===after.sourceKey):after
+    const values=basis?[...basis.values]:Array(34).fill(null)
+    values[0]=null;values[14]='';values[15]='';values[16]='팀원';values[17]='수행';values[22]=null;values[23]=null;values[24]=null
+    values[11]='디자인연구소';values[18]='○';values[20]='○'
+    const line:ReportExcelLine&{afterId?:string}={id,sourceKey:after?.sourceKey??id,values,afterId:after?.id}
+    if(!after){
+      values[5]='새 업무'
+      const supervisor:ReportExcelLine&{afterId?:string}={id:`${id}:supervisor`,sourceKey:id,values:[...values],supervisor:true,afterId:id}
+      supervisor.values[13]='디자인연구소';supervisor.values[14]='김의석';supervisor.values[16]='연구소장';supervisor.values[17]='점검'
+      setReview(old=>({...old,added:[...old.added,line,supervisor]}))
+    }else setReview(old=>({...old,added:[...old.added,line]}))
+  }
+
   const allSelected = filtered.length > 0 && selected.length === filtered.length
   async function loadTemplate(file: File) {
     setBusy(true); setError(''); setMessage('')
@@ -87,14 +123,14 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
   }
   async function downloadProgress() {
     setBusy(true);setError('');setMessage('')
-    try { const progress=workReportToProgress(selected,reportYear);await downloadProgressExcel(progress,{edits:{},newRows:[]},[...new Set(progress.rows.map(r=>r.l1))]);setMessage('같은 입력값으로 추진현황 엑셀을 만들었습니다. 추진현황에서 불러와 사용할 수 있습니다.') }
+    try { const progress=workReportToProgress(reportReviewToTasks(excelLines,selected),reportYear);await downloadProgressExcel(progress,{edits:{},newRows:[]},[...new Set(progress.rows.map(r=>r.l1))]);setMessage('같은 입력값으로 추진현황 엑셀을 만들었습니다. 추진현황에서 불러와 사용할 수 있습니다.') }
     catch(e){setError(e instanceof Error?e.message:'추진현황을 만들지 못했습니다.')}
     finally{setBusy(false)}
   }
   async function download() {
     setBusy(true); setError(''); setMessage('')
     try {
-      const saved = await saveGeneratedExcel(()=>buildWorkReportExcel(selected, splitPeople, template), (template?.name.replace(/\.xlsx$/i,'_작성본.xlsx') ?? `${reportYear}년_OW업무계획.xlsx`).replace(/[\\/:*?"<>|]/g,'_'))
+      const saved = await saveGeneratedExcel(()=>buildWorkReportExcelValues(template,reportReviewValues(excelLines)), (template?.name.replace(/\.xlsx$/i,'_작성본.xlsx') ?? `${reportYear}년_OW업무계획.xlsx`).replace(/[\\/:*?"<>|]/g,'_'))
       if(saved)setMessage(`${selected.length}개 업무 · ${selectedCount}행을 산출물 엑셀 양식에 채웠습니다.`)
     } catch (e) { setError(e instanceof Error ? e.message : '엑셀을 만들지 못했습니다.') }
     finally { setBusy(false) }
@@ -116,7 +152,7 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
   return <section className="space-y-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h1 className="text-xl font-semibold text-label">업무실적·업무계획</h1></div>
-      <div className="flex gap-2"><Button disabled={busy || !selected.length} onClick={()=>void downloadProgress()}><Download {...icSm} />추진현황 엑셀</Button><Button variant="primary" disabled={busy || !selected.length || !template} onClick={() => void download()}><Download {...icSm} />{busy ? '처리 중…' : 'OW 엑셀 다운로드'}</Button></div>
+      <div className="flex gap-2"><Button disabled={busy || !excelLines.length} onClick={()=>void downloadProgress()}><Download {...icSm} />추진현황 엑셀</Button><Button variant="primary" disabled={busy || !excelLines.length || !template} onClick={() => void download()}><Download {...icSm} />{busy ? '처리 중…' : 'OW 엑셀 다운로드'}</Button></div>
     </div>
     <div className="space-y-3 rounded-card border border-separator p-4 text-sm">
       <div className="flex flex-wrap items-center gap-3"><strong className="w-28">1. 업무기준 PPT</strong><span className="min-w-0 flex-1 truncate text-label-2">{pptTemplate?.name??'추진현황 업무 사용 중'}</span><Button disabled={busy} onClick={()=>pptRef.current?.click()}><Upload {...icSm}/>PPT 불러오기</Button><input ref={pptRef} type="file" accept=".pptx" className="hidden" onChange={e=>{const f=e.target.files?.[0];if(f)void loadCriteria(f)}}/>{pptTemplate&&<IconButton aria-label="PPT 기준 해제" onClick={()=>{setPptTemplate(null)}}><X {...icSm}/></IconButton>}</div>
@@ -127,23 +163,23 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
     {(cacheError || error) && <p role="alert" className="rounded-control bg-danger-soft p-3 text-sm text-danger">{error || cacheError}</p>}
     {message && <p role="status" className="text-sm text-label-2">{message}</p>}
     <div>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-label"><strong>{selected.length}개 업무</strong> 선택 · 엑셀 {selectedCount}행</p><input aria-label="업무·담당자 검색" placeholder="업무·담당자 검색" value={query} onChange={(e)=>setQuery(e.target.value)} className={`${inputClass} max-w-[260px]`} /></div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><div className="flex gap-1" role="group" aria-label="보기 모드"><Button size="sm" variant={view==='list'?'primary':'secondary'} onClick={()=>setView('list')}><List size={14}/>업무 보기</Button><Button size="sm" variant={view==='excel'?'primary':'secondary'} onClick={()=>setView('excel')}><Table2 size={14}/>엑셀 모드</Button>{view==='excel'&&review.removed.length>0&&<Button size="sm" onClick={()=>setReview(old=>({...old,removed:old.removed.slice(0,-1)}))}><RotateCcw size={14}/>삭제 취소</Button>}</div><p className="text-sm text-label"><strong>{selected.length}개 업무</strong> 선택 · 엑셀 {selectedCount}행</p><input aria-label="업무·담당자 검색" placeholder="업무·담당자 검색" value={query} onChange={(e)=>setQuery(e.target.value)} className={`${inputClass} max-w-[260px]`} /></div>
 
-      <div className="overflow-x-auto rounded-card border border-separator">
+      {view==='excel'?<WorkReportExcelView lines={excelLines} onCell={editExcelCell} onAdd={addExcelLine} onDelete={id=>setReview(old=>({...old,removed:[...old.removed,id]}))}/>:<div className="overflow-x-auto rounded-card border border-separator">
         <table className="w-full min-w-[1120px] text-left text-sm">
           <thead className="bg-black/[0.03] text-label-2"><tr><th className="w-10 p-3"><input type="checkbox" aria-label="보이는 업무 모두 선택" checked={allSelected} disabled={!filtered.length} onChange={(e)=>setExcluded((old)=>{const next=new Set(old);filtered.forEach((r)=>e.target.checked?next.delete(r.key):next.add(r.key));return next})} /></th>{['카테고리 / 업무명','담당팀 / 담당자','분류','계획 (착수 → 완료)','실적 (착수 → 완료)',''].map((h,i)=><th key={i} className="p-3 font-medium">{h}</th>)}</tr></thead>
           <tbody>{filtered.map((r)=><tr key={r.key} className="border-t border-separator align-top hover:bg-black/[0.02]">
             <td className="p-3"><input type="checkbox" aria-label={`${r.task} 선택`} checked={!excluded.has(r.key)} onChange={(e)=>setExcluded((old)=>{const n=new Set(old);e.target.checked?n.delete(r.key):n.add(r.key);return n})} /></td>
-            <td className="max-w-[420px] p-3"><p className="mb-1 text-xs text-label-2">{r.category} / {r.group}</p><button className="text-left font-medium text-label hover:underline" onClick={()=>openEdit(r)}>{r.task}</button>{Object.keys(edits[r.key]??{}).length>0 && <span className="ml-2 text-xs text-accent">저장됨</span>}</td>
+            <td className="max-w-[420px] p-3"><p className="mb-1 text-xs text-label-2">{r.category} / {r.group}</p><button className="text-left font-medium text-label hover:underline" onClick={()=>openEdit(r)}>{r.task}</button>{Object.keys(reportEditsFor(r,edits)).length>0 && <span className="ml-2 text-xs text-accent">저장됨</span>}</td>
             <td className="p-3"><p>{r.team||'팀 미입력'}</p><p className="mt-1 text-label-2">{r.assignees||'담당자 미입력'}</p></td><td className="p-3">{r.type||'—'}</td>
             <td className="whitespace-pre-line p-3 text-label-2">{r.planStart||'—'}<br />→ {r.planEnd||'—'}</td><td className="whitespace-pre-line p-3 text-label-2">{r.actualStart||'—'}<br />→ {r.actualEnd||'—'}</td>
             <td className="p-3"><IconButton title="업무 내용·계획·실적 작성" aria-label={`${r.task} 작성`} onClick={()=>openEdit(r)}><Pencil {...icSm} /></IconButton></td>
           </tr>)}</tbody>
         </table>
         {!filtered.length && <p className="py-12 text-center text-sm text-label-2">업무가 없습니다. 업무기준 PPT를 불러와 주세요.</p>}
-      </div>
+      </div>}
     </div>
-    {editingKey && editCopy && <Modal title="업무 내용·계획·실적 작성" size="lg" onClose={()=>setEditingKey(null)} sub="보고서용 내용입니다. 추진현황 원본은 바뀌지 않습니다." footer={<><Button variant="ghost" onClick={()=>{const r=source.find(r=>r.key===editingKey);if(r)setEditCopy(reportRowDefaults({...r},people,!!template?.fields?.includes('Z')))}}><RotateCcw {...icSm} />원본으로 되돌리기</Button><Button onClick={()=>setEditingKey(null)}>취소</Button><Button variant="primary" disabled={!editCopy.task.trim()} onClick={saveEdit}>작성 내용 저장</Button></>}>
+    {editingKey && editCopy && <Modal title="업무 내용·계획·실적 작성" size="xl" onClose={()=>setEditingKey(null)} sub="보고서용 내용입니다. 추진현황 원본은 바뀌지 않습니다." footer={<><Button variant="ghost" onClick={()=>{const r=source.find(r=>r.key===editingKey);if(r)setEditCopy(reportRowDefaults({...r},people,!!template?.fields?.includes('Z')))}}><RotateCcw {...icSm} />원본으로 되돌리기</Button><Button onClick={()=>setEditingKey(null)}>취소</Button><Button variant="primary" disabled={!editCopy.task.trim()} onClick={saveEdit}>작성 내용 저장</Button></>}>
       {formError && <p role="alert" className="mb-4 text-sm text-danger">{formError}</p>}
       <WorkReportForm row={editCopy} onChange={setEditCopy} people={people} template={template}/>
     </Modal>}

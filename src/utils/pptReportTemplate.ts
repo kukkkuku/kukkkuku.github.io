@@ -1,3 +1,4 @@
+import { canonicalReportTeam } from './reportTeams'
 // PPT 업무기준을 읽고 담당팀마다 독립된 입력 항목을 만든다.
 import JSZip from 'jszip'
 import { normalizeReportTeam, type WorkReportRow } from './workReport'
@@ -44,11 +45,11 @@ export function pptCriteriaRows(template: PptReportTemplate): WorkReportRow[] {
       if (!values[4]?.trim()) return
       const category = values[1].replace(/\s+/g, ' ').trim()
       const teams = splitPptTeams(values[5])
-      for(const team of teams.length?teams:[''])result.push({ key: `ppt:${template.name}:${table.name}:${index}${teams.length>1?`:team:${encodeURIComponent(normalizeReportTeam(team))}`:''}`, sourceRow: index + 1,
+      for(const team of teams.length?teams:[''])result.push({ key: `ppt:${template.name}:${table.name}:${index}${teams.length>1?`:team:${encodeURIComponent(team.replace(/\s/g,'').replace(/팀$/,'').replace(/oneplatformt$/i,'OnePlatform').toLocaleLowerCase())}`:''}`, sourceRow: index + 1,
         area: category.match(/SW\s*디자인|브랜드\s*디자인|제품\s*디자인/)?.[0].replace(/\s/g,'') ?? '',
         category, focus: values[3].trim() === '중점', group: values[2].replace(/\s+/g,' ').trim(), task: values[4],
         type: values[3].trim() === '중점' ? '과제' : ['일상','일반'].includes(values[3].trim()) ? '일반' : '',
-        team, assignees: '', status: '', planStart: '', planMid: '', planEnd: '', actualStart: '', actualMid: '', actualEnd: '', months: [],
+        team: canonicalReportTeam(team), assignees: '', status: '', planStart: '', planMid: '', planEnd: '', actualStart: '', actualMid: '', actualEnd: '', months: [],
         sourceNote: [values[0], values[6]].filter(Boolean).join(' · '), ow: {C:'',R:''},
       })
     })

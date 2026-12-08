@@ -8,7 +8,7 @@ import { ic } from './icon'
 let openModals = 0
 let originalBodyOverflow = ''
 
-const WIDTH = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-4xl' } as const
+const WIDTH = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-4xl', xl: 'max-w-7xl' } as const
 
 export default function Modal({
   title,

@@ -1,3 +1,4 @@
+import { canonicalReportTeam } from './reportTeams'
 import { normalizeReportTeam, splitReportPeople, type WorkReportRow } from './workReport'
 import type { ReportPerson } from './workReportExcel'
 import { workspacesKey, workspaceStateKey } from './storageKeys'
@@ -7,13 +8,13 @@ export function reportPersonDefaults(info:Record<string,string>={}):Record<strin
   return {R:/팀장|실장|연구소장/.test(info.Q??'')?'점검':'수행',S:'○',T:'',U:'○',V:'',...info}
 }
 export function reportRowDefaults(row:WorkReportRow,people:ReportPerson[],metricFields:boolean):WorkReportRow{
-  const ow={S:'○',T:'',U:'○',V:'',...(metricFields?{Z:'적기완료'}:{}),...row.ow}
+  const ow:Record<string,string>={L:'디자인연구소',S:'○',T:'',U:'○',V:'',...(metricFields?{Z:'적기완료'}:{}),...row.ow}
   const peopleInfo={...row.peopleInfo}
   for(const name of splitReportPeople(row.assignees)){
     const source=people.find(p=>p.name===name&&normalizeReportTeam(p.team)===normalizeReportTeam(row.team))
-    peopleInfo[name]=reportPersonDefaults({...source?.info,...Object.fromEntries(REASON_COLS.map(([col])=>[col,ow[col]])),...peopleInfo[name]})
+    peopleInfo[name]=reportPersonDefaults({...source?.info,...Object.fromEntries(REASON_COLS.map(([col])=>[col,ow[col]])),...peopleInfo[name],L:ow.L,M:ow.M??peopleInfo[name]?.M??source?.info.M??''})
   }
-  return {...row,ow,peopleInfo}
+  return {...row,team:canonicalReportTeam(row.team),ow,peopleInfo}
 }
 // 현재 계정의 저장된 평가 중 최신 팀원 정보를 우선한다.
 export function readReportMembers():ReportPerson[]{
