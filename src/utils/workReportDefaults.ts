@@ -5,16 +5,18 @@ import { workspacesKey, workspaceStateKey } from './storageKeys'
 
 export const REASON_COLS = [['S','경력'],['T','희망'],['U','지시'],['V','교육']] as const
 export function reportPersonDefaults(info:Record<string,string>={}):Record<string,string>{
-  return {R:/팀장|실장|연구소장/.test(info.Q??'')?'점검':'수행',S:'○',T:'',U:'○',V:'',...info}
+  return {Q:'팀원',R:/팀장|실장|연구소장/.test(info.Q??'')?'점검':'수행',S:'○',T:'',U:'○',V:'',...info}
 }
 export function reportRowDefaults(row:WorkReportRow,people:ReportPerson[],metricFields:boolean):WorkReportRow{
-  const ow:Record<string,string>={L:'디자인연구소',S:'○',T:'',U:'○',V:'',...(metricFields?{Z:'적기완료'}:{}),...row.ow}
+  const ow:Record<string,string>={L:'디자인연구소',S:'○',T:'',U:'○',V:'',...(metricFields?{Z:'적기완료'}:{}),...row.ow,C:'본부'}
   const peopleInfo={...row.peopleInfo}
   for(const name of splitReportPeople(row.assignees)){
     const source=people.find(p=>p.name===name&&normalizeReportTeam(p.team)===normalizeReportTeam(row.team))
     peopleInfo[name]=reportPersonDefaults({...source?.info,...Object.fromEntries(REASON_COLS.map(([col])=>[col,ow[col]])),...peopleInfo[name],L:ow.L,M:ow.M??peopleInfo[name]?.M??source?.info.M??''})
   }
-  return {...row,team:canonicalReportTeam(row.team),ow,peopleInfo}
+  const area=row.area.replace(/\s/g,'')
+  const categoryArea=row.category.match(/브랜드\s*디자인|제품\s*디자인|SW\s*디자인|ESG\s*과제/)?.[0].replace(/\s/g,'')??''
+  return {...row,area:['브랜드디자인','제품디자인','SW디자인','ESG과제'].includes(area)?area:categoryArea,team:canonicalReportTeam(row.team),ow,peopleInfo}
 }
 // 현재 계정의 저장된 평가 중 최신 팀원 정보를 우선한다.
 export function readReportMembers():ReportPerson[]{

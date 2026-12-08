@@ -25,7 +25,7 @@ import type { ReportPerson } from '../../utils/workReportExcel'
 import type { Drafts, ProgressData } from '../../utils/progressBoard'
 
 const inputClass = 'h-8 w-full rounded-control border border-separator bg-white px-2.5 text-sm'
-const EDIT_FIELDS: [keyof WorkReportRow, string][] = [['category','업무분장'],['group','세부업무'],['task','업무명'],['type','과제/일반'],['team','담당팀'],['assignees','담당자'],['planStart','착수보고계획'],['planMid','중간보고계획'],['planEnd','완료보고계획'],['actualStart','착수보고실적'],['actualMid','중간보고실적'],['actualEnd','완료보고실적']]
+const EDIT_FIELDS: [keyof WorkReportRow, string][] = [['area','구분'],['category','업무분장'],['group','세부업무'],['task','업무명'],['type','과제/일반'],['team','담당팀'],['assignees','담당자'],['planStart','착수보고계획'],['planMid','중간보고계획'],['planEnd','완료보고계획'],['actualStart','착수보고실적'],['actualMid','중간보고실적'],['actualEnd','완료보고실적']]
 function readEdits(key: string): ReportEdits {
   try { const v = JSON.parse(localStorage.getItem(key) ?? '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {} } catch { return {} }
 }
@@ -235,7 +235,7 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
       </div>}
       </div>
     </div>
-    {editingKey && editCopy && <Modal title="업무 내용·계획·실적 작성" size="xl" onClose={()=>setEditingKey(null)} sub="보고서용 내용입니다. 추진현황 원본은 바뀌지 않습니다." footer={<><Button variant="ghost" onClick={()=>{const r=source.find(r=>r.key===editingKey);if(r)setEditCopy(reportRowDefaults({...r},people,!!template?.fields?.includes('Z')))}}><RotateCcw {...icSm} />원본으로 되돌리기</Button><Button onClick={()=>setEditingKey(null)}>취소</Button><Button variant="primary" disabled={!editCopy.task.trim()} onClick={saveEdit}>작성 내용 저장</Button></>}>
+    {editingKey && editCopy && <Modal title="업무 내용·계획·실적 작성" size="report" onClose={()=>setEditingKey(null)} sub="보고서용 내용입니다. 추진현황 원본은 바뀌지 않습니다." footer={<><Button variant="ghost" onClick={()=>{const r=source.find(r=>r.key===editingKey);if(r)setEditCopy(reportRowDefaults({...r},people,!!template?.fields?.includes('Z')))}}><RotateCcw {...icSm} />원본으로 되돌리기</Button><Button onClick={()=>setEditingKey(null)}>취소</Button><Button variant="primary" disabled={!editCopy.task.trim()} onClick={saveEdit}>작성 내용 저장</Button></>}>
       {formError && <p role="alert" className="mb-4 text-sm text-danger">{formError}</p>}
       <WorkReportForm row={editCopy} onChange={setEditCopy} people={people} template={template}/>
     </Modal>}
