@@ -50,7 +50,7 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [editingKey, setEditingKey] = useState<string | null>(null)
-  const { data: access } = useAccessData(false)
+  const { data: access } = useAccessData()
   const [formError, setFormError] = useState('')
   const [editCopy, setEditCopy] = useState<WorkReportRow | null>(null)
   const personMap = new Map<string, ReportPerson>()

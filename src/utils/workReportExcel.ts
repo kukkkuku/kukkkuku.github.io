@@ -50,7 +50,7 @@ export function reportValues(rows: WorkReportRow[], splitPeople: boolean): (stri
         let index = 0; for (const ch of col) index = index * 26 + ch.charCodeAt(0) - 64
         if (index >= 1 && index <= 34) v[index - 1] = ['W','X','Y','AB'].includes(col) && value.trim() && Number.isFinite(Number(value)) ? Number(value) : value || null
       }
-      for(const [col,value] of Object.entries(r.peopleInfo?.[person]??{})){let index=0;for(const ch of col)index=index*26+ch.charCodeAt(0)-64;if(index>=1&&index<=34)v[index-1]=value||null}
+      for(const [col,value] of Object.entries(r.peopleInfo?.[person]??{})){let index=0;for(const ch of col)index=index*26+ch.charCodeAt(0)-64;if(index>=1&&index<=34)v[index-1]=['W','X','Y','AB'].includes(col)&&value.trim()&&Number.isFinite(Number(value))?Number(value):value||null}
       if ((v[24] === null || v[24] === '') && typeof v[22] === 'number' && typeof v[23] === 'number') v[24] = v[22] * v[23]
       v[28] = r.planStart; v[29] = r.planMid; v[30] = r.planEnd; v[31] = r.actualStart; v[32] = r.actualMid; v[33] = r.actualEnd
       for(let index=28;index<34;index++){
@@ -98,6 +98,18 @@ async function fillTemplate(template: ReportTemplate, values: (string | number |
     if (n.getAttribute('name') === '_xlnm._FilterDatabase' && n.textContent?.includes(`${template.sheetName.replace(/'/g, "''")}`)) n.textContent = n.textContent.replace(/(:\$[A-Z]+\$)\d+$/, `$1${last}`)
   }
   zip.file('xl/workbook.xml', new XMLSerializer().serializeToString(workbook))
+  // 본문 수식을 교체했으므로 이전 계산 체인을 남기지 않는다. Excel이 재계산한다.
+  if(zip.file('xl/calcChain.xml')){
+    zip.remove('xl/calcChain.xml')
+    const relPath='xl/_rels/workbook.xml.rels'
+    const rel=xml(await zip.file(relPath)!.async('string'))
+    for(const node of Array.from(rel.getElementsByTagNameNS('*','Relationship')))if(node.getAttribute('Type')?.endsWith('/calcChain'))node.remove()
+    zip.file(relPath,new XMLSerializer().serializeToString(rel))
+    const types=xml(await zip.file('[Content_Types].xml')!.async('string'))
+    for(const node of Array.from(types.getElementsByTagNameNS('*','Override')))if(node.getAttribute('PartName')==='/xl/calcChain.xml')node.remove()
+    zip.file('[Content_Types].xml',new XMLSerializer().serializeToString(types))
+  }
+
   return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
 }
 export async function buildWorkReportExcel(rows: WorkReportRow[], splitPeople: boolean, template: ReportTemplate | null): Promise<Blob> {
