@@ -1,0 +1,36 @@
+import { normalizeReportTeam, splitReportPeople, type WorkReportRow } from './workReport'
+import type { ReportPerson } from './workReportExcel'
+import { workspacesKey, workspaceStateKey } from './storageKeys'
+
+export const REASON_COLS = [['S','경력'],['T','희망'],['U','지시'],['V','교육']] as const
+export function reportPersonDefaults(info:Record<string,string>={}):Record<string,string>{
+  return {R:/팀장|실장|연구소장/.test(info.Q??'')?'점검':'수행',S:'○',T:'',U:'○',V:'',...info}
+}
+export function reportRowDefaults(row:WorkReportRow,people:ReportPerson[],metricFields:boolean):WorkReportRow{
+  const ow={S:'○',T:'',U:'○',V:'',...(metricFields?{Z:'적기완료'}:{}),...row.ow}
+  const peopleInfo={...row.peopleInfo}
+  for(const name of splitReportPeople(row.assignees)){
+    const source=people.find(p=>p.name===name&&normalizeReportTeam(p.team)===normalizeReportTeam(row.team))
+    peopleInfo[name]=reportPersonDefaults({...source?.info,...Object.fromEntries(REASON_COLS.map(([col])=>[col,ow[col]])),...peopleInfo[name]})
+  }
+  return {...row,ow,peopleInfo}
+}
+// 현재 계정의 저장된 평가 중 최신 팀원 정보를 우선한다.
+export function readReportMembers():ReportPerson[]{
+  try{
+    const workspaces=JSON.parse(localStorage.getItem(workspacesKey())??'[]') as {id:string;teamName:string;updatedAt?:string}[]
+    const people=new Map<string,ReportPerson>()
+    for(const workspace of [...workspaces].sort((a,b)=>(a.updatedAt??'').localeCompare(b.updatedAt??''))){
+      const state=JSON.parse(localStorage.getItem(workspaceStateKey(workspace.id))??'{}') as {members?:{name:string;team?:string;level?:string;role?:string;active?:boolean}[]}
+      for(const member of state.members??[]){
+        const team=member.team?.trim()||workspace.teamName
+        if(!member.name?.trim()||!team)continue
+        const key=`${normalizeReportTeam(team)}|${member.name.trim()}`
+        if(member.active===false){people.delete(key);continue}
+        const grade=({G4:'대리',G5:'과장',G6:'차장',G7:'부장'} as Record<string,string>)[member.level??'']??member.level??''
+        people.set(key,{name:member.name.trim(),team,info:{...(grade?{P:grade}:{}),...(member.role?.trim()?{Q:member.role.trim()}: {})}})
+      }
+    }
+    return [...people.values()]
+  }catch{return []}
+}

@@ -1,3 +1,4 @@
+import { readReportMembers, reportRowDefaults } from '../../utils/workReportDefaults'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Download, FileSpreadsheet, Pencil, RotateCcw, Upload, X } from 'lucide-react'
 import Button from '../Button'
@@ -54,10 +55,14 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
   const [editCopy, setEditCopy] = useState<WorkReportRow | null>(null)
   const personMap = new Map<string, ReportPerson>()
   for(const p of template?.people??[])personMap.set(`${normalizeReportTeam(p.team)}|${p.name}`,p)
-  for(const p of access?.users??[])if(p.team&&p.name){const key=`${normalizeReportTeam(p.team)}|${p.name}`;if(!personMap.has(key))personMap.set(key,{name:p.name,team:p.team,info:{}})}
+  for(const p of access?.users??[])if(p.team&&p.name){const key=`${normalizeReportTeam(p.team)}|${p.name}`;if(!personMap.has(key))personMap.set(key,{name:p.name,team:p.team,info:p.role==='leader'?{Q:'팀장'}:{}})}
+  for(const p of readReportMembers()){
+    const key=`${normalizeReportTeam(p.team)}|${p.name}`
+    personMap.set(key,{...p,info:{...personMap.get(key)?.info,...p.info}})
+  }
   for(const row of source)for(const name of splitReportPeople(row.assignees)){const key=`${normalizeReportTeam(row.team)}|${name}`;if(row.team&&!personMap.has(key))personMap.set(key,{name,team:row.team,info:{}})}
   const people=[...personMap.values()]
-  const rows = source.map((r) => ({ ...r, ...edits[r.key], key: r.key, months: r.months }))
+  const rows = source.map((r) => reportRowDefaults({ ...r, ...edits[r.key], key: r.key, months: r.months }, people, !!template?.fields?.includes('Z')))
   const filtered = rows.filter((r) => !query.trim() || `${r.task} ${r.group} ${r.team} ${r.assignees}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()))
   const selected = filtered.filter((r) => !excluded.has(r.key))
   const selectedCount = reportValues(selected, splitPeople).length
@@ -137,7 +142,7 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
         {!filtered.length && <p className="py-12 text-center text-sm text-label-2">업무가 없습니다. 업무기준 PPT를 불러와 주세요.</p>}
       </div>
     </div>
-    {editingKey && editCopy && <Modal title="업무 내용·계획·실적 작성" size="lg" onClose={()=>setEditingKey(null)} sub="보고서용 내용입니다. 추진현황 원본은 바뀌지 않습니다." footer={<><Button variant="ghost" onClick={()=>{const r=source.find(r=>r.key===editingKey);if(r)setEditCopy({...r})}}><RotateCcw {...icSm} />원본으로 되돌리기</Button><Button onClick={()=>setEditingKey(null)}>취소</Button><Button variant="primary" disabled={!editCopy.task.trim()} onClick={saveEdit}>작성 내용 저장</Button></>}>
+    {editingKey && editCopy && <Modal title="업무 내용·계획·실적 작성" size="lg" onClose={()=>setEditingKey(null)} sub="보고서용 내용입니다. 추진현황 원본은 바뀌지 않습니다." footer={<><Button variant="ghost" onClick={()=>{const r=source.find(r=>r.key===editingKey);if(r)setEditCopy(reportRowDefaults({...r},people,!!template?.fields?.includes('Z')))}}><RotateCcw {...icSm} />원본으로 되돌리기</Button><Button onClick={()=>setEditingKey(null)}>취소</Button><Button variant="primary" disabled={!editCopy.task.trim()} onClick={saveEdit}>작성 내용 저장</Button></>}>
       {formError && <p role="alert" className="mb-4 text-sm text-danger">{formError}</p>}
       <WorkReportForm row={editCopy} onChange={setEditCopy} people={people} template={template}/>
     </Modal>}
