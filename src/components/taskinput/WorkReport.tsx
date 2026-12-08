@@ -76,7 +76,7 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
   return <section className="space-y-5">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h1 className="text-xl font-semibold text-label">업무실적·업무계획</h1><p className="mt-1 text-sm text-label-2">추진현황에서 업무를 골라 작성한 뒤 OW 엑셀 양식으로 다운로드합니다.</p></div>
-      <Button variant="primary" disabled={busy || !selected.length} onClick={() => void download()}><Download {...icSm} />{busy ? '처리 중…' : '엑셀 다운로드'}</Button>
+      <Button variant="primary" disabled={busy || !selected.length || !template} onClick={() => void download()}><Download {...icSm} />{busy ? '처리 중…' : '엑셀 다운로드'}</Button>
     </div>
     <div className="rounded-card border border-separator p-4">
       <div className="mb-3 flex items-center justify-between gap-3"><span className="text-sm font-medium text-label">카테고리</span><div className="flex gap-1"><Button size="sm" variant="ghost" onClick={() => setPickedCategories(categories)}>모두 선택</Button><Button size="sm" variant="ghost" onClick={() => setPickedCategories([])}>선택 해제</Button></div></div>
@@ -89,7 +89,7 @@ export default function WorkReport({ data, drafts, l1s }: { data: ProgressData; 
       </div>
     </div>
     <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-      <div className="flex items-center gap-2 text-label-2"><FileSpreadsheet {...icSm} /><span>{template ? template.name : '기본 OW 양식 · 34개 열'}</span>{template && <IconButton onClick={()=>setTemplate(null)} title="기본 양식으로 변경" aria-label="양식 해제"><X {...icSm} /></IconButton>}<Button size="sm" onClick={()=>fileRef.current?.click()} disabled={busy}><Upload {...icSm} />기존 양식 불러오기</Button><input ref={fileRef} type="file" accept=".xlsx" className="hidden" onChange={(e)=>{ const f=e.target.files?.[0];if(f)void loadTemplate(f) }} /></div>
+      <div className="flex items-center gap-2 text-label-2"><FileSpreadsheet {...icSm} /><span>{template ? template.name : '기존 엑셀 양식을 먼저 불러와 주세요'}</span>{template && <IconButton onClick={()=>setTemplate(null)} title="불러온 양식 해제" aria-label="양식 해제"><X {...icSm} /></IconButton>}<Button size="sm" onClick={()=>fileRef.current?.click()} disabled={busy}><Upload {...icSm} />기존 양식 불러오기</Button><input ref={fileRef} type="file" accept=".xlsx" className="hidden" onChange={(e)=>{ const f=e.target.files?.[0];if(f)void loadTemplate(f) }} /></div>
       <p className="text-label-2">이 화면의 수정은 보고서에만 적용 · 작성 내용 자동 저장</p>
     </div>
     {(cacheError || error) && <p role="alert" className="rounded-control bg-danger-soft p-3 text-sm text-danger">{error || cacheError}</p>}

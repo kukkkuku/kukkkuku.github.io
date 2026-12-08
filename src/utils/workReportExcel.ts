@@ -2,7 +2,6 @@ import ExcelJS from 'exceljs'
 import JSZip from 'jszip'
 import { splitReportPeople, type WorkReportRow } from './workReport'
 
-const HEADERS = ['NO','구분','본부/공통','LV1 (업무분장)','LV2 (세부업무)','LV3 (업무명)','과제/일반','과제명','난이도','중요도','신규/개선','본부','실','팀','이름','직급','직책','수행/점검','경력','희망','지시','교육','단위업무시간','반복주기','연간소요시간','성과지표','단위','년목표','착수보고계획','중간보고계획','완료보고계획','착수보고실적','중간보고실적','완료보고실적']
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 export interface ReportTemplate { bytes: ArrayBuffer; sheetName: string; sheetPath: string; name: string; headerRows: number }
 const text = (c: ExcelJS.Cell) => c.text.replace(/\s/g, '')
@@ -52,10 +51,14 @@ async function fillTemplate(template: ReportTemplate, values: (string | number |
   const styles = new Map(Array.from(styleRow?.children ?? []).map((c) => [c.getAttribute('r')!.replace(/\d/g, ''), c.getAttribute('s')]))
   old.forEach((r) => r.remove())
   values.forEach((values, i) => {
-    const row = doc.createElementNS(NS, 'row'); row.setAttribute('r', String(i + 3)); row.setAttribute('ht', '42'); row.setAttribute('customHeight', '1')
+    const styleSource = old[i] ?? styleRow
+    const row = doc.createElementNS(NS, 'row')
+    for (const attr of Array.from(styleSource?.attributes ?? [])) row.setAttribute(attr.name, attr.value)
+    row.setAttribute('r', String(i + 3))
+    const rowStyles = new Map(Array.from(styleSource?.children ?? []).map((c) => [c.getAttribute('r')!.replace(/\d/g, ''), c.getAttribute('s')]))
     values.forEach((value, c) => {
       const col = letter(c + 1); const cell = doc.createElementNS(NS, 'c'); cell.setAttribute('r', `${col}${i + 3}`)
-      const style = styles.get(col); if (style) cell.setAttribute('s', style)
+      const style = rowStyles.get(col) ?? styles.get(col); if (style) cell.setAttribute('s', style)
       if (value !== null && value !== '') {
         if (typeof value === 'number') { const v = doc.createElementNS(NS, 'v'); v.textContent = String(value); cell.append(v) }
         else { cell.setAttribute('t', 'inlineStr'); const is = doc.createElementNS(NS, 'is'); const t = doc.createElementNS(NS, 't'); t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve'); t.textContent = value; is.append(t); cell.append(is) }
@@ -68,9 +71,6 @@ async function fillTemplate(template: ReportTemplate, values: (string | number |
   doc.getElementsByTagNameNS(NS, 'dimension')[0]?.setAttribute('ref', `A1:AH${last}`)
   const filter = doc.getElementsByTagNameNS(NS, 'autoFilter')[0]
   if (filter) filter.setAttribute('ref', (filter.getAttribute('ref') ?? 'A2:AH3').replace(/(:[A-Z]+)\d+$/, `$1${last}`))
-  // 데이터 영역에 걸린 과거 병합은 남기면 새 행을 가리므로 해제한다. 두 줄 머리글 병합은 보존한다.
-  const merges = doc.getElementsByTagNameNS(NS, 'mergeCells')[0]
-  if (merges) { Array.from(merges.children).filter((m) => Number(m.getAttribute('ref')?.split(':')[0].replace(/\D/g, '')) > 2).forEach((m) => m.remove()); merges.setAttribute('count', String(merges.children.length)) }
   zip.file(template.sheetPath, new XMLSerializer().serializeToString(doc))
   const workbook = xml(await zip.file('xl/workbook.xml')!.async('string'))
   for (const n of Array.from(workbook.getElementsByTagNameNS(NS, 'definedName'))) {
@@ -81,16 +81,6 @@ async function fillTemplate(template: ReportTemplate, values: (string | number |
 }
 export async function buildWorkReportExcel(rows: WorkReportRow[], splitPeople: boolean, template: ReportTemplate | null): Promise<Blob> {
   if (!rows.length) throw new Error('다운로드할 업무를 선택해 주세요.')
-  const values = reportValues(rows, splitPeople)
-  if (template) return fillTemplate(template, values)
-  const wb = new ExcelJS.Workbook(); const ws = wb.addWorksheet('업무실적·계획')
-  ws.addRow(HEADERS); ws.addRow(HEADERS)
-  const groups: [number, number, string][] = [[1,1,'NO'],[2,2,'구분'],[3,3,'본부/공통'],[4,4,'LV1 (업무분장)'],[5,5,'LV2 (세부업무)'],[6,6,'LV3 (업무명)'],[7,7,'과제/일반'],[8,8,'과제명'],[9,11,'업무정보'],[12,14,'실행조직'],[15,18,'업무수행 담당자'],[19,22,'업무배정사유'],[23,25,'업무소요시간 (h)'],[26,28,'계획 입력'],[29,31,'OW 업무 계획 (일정)'],[32,34,'OW 업무 실적 (일정)']]
-  for (const [a,b,title] of groups) { ws.mergeCells(1,a,a===b?2:1,b); ws.getCell(1,a).value=title }
-  values.forEach((v)=>{ const r=ws.addRow(v); r.height=42 })
-  ws.columns.forEach((c,i)=>{ c.width = [3,4,7].includes(i)?28:i===5?64:i>=28?24:13 })
-  ws.eachRow((r,n)=>r.eachCell({includeEmpty:true},c=>{ c.font={name:'맑은 고딕',size:10,bold:n<=2};c.alignment={vertical:'middle',wrapText:true};c.border={bottom:{style:'thin',color:{argb:'FFDADDE2'}}};if(n<=2){c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFECEEF1'}};c.alignment.horizontal='center'} }))
-  ws.getRow(1).height=30; ws.getRow(2).height=30
-  ws.views=[{state:'frozen',ySplit:2,xSplit:6}]; ws.autoFilter=`A2:AH${values.length+2}`
-  return new Blob([await wb.xlsx.writeBuffer()],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})
+  if (!template) throw new Error('기존 엑셀 양식을 먼저 불러와 주세요.')
+  return fillTemplate(template, reportValues(rows, splitPeople))
 }
