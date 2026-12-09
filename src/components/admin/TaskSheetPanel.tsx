@@ -1,3 +1,4 @@
+import SheetsGatewayPanel from './SheetsGatewayPanel'
 // 관리 › 실적관리 시트: 연구소가 함께 쓰는 실적관리(추진현황) 시트 연결(관리자) + 그 시트 공유 안내(관리자 · 팀장).
 //   서버가 없어서 앱은 로그인한 사람 계정으로 시트를 읽는다 -- 팀장 · 팀원 모두 편집자로 공유해야 한다.
 //   권한 시트 공유는 관리 › 권한 시트(관리자만)에서.
@@ -113,6 +114,7 @@ export default function TaskSheetPanel({ data, me, isAdmin, onChanged }: { data:
   return (
     <div className="max-w-4xl space-y-6">
       <section className="space-y-3">
+        {isAdmin&&<SheetsGatewayPanel/>}
         <p className="text-[length:calc(14px*var(--ui-fs,1))] text-label-2">
           연구소가 함께 쓰는 <b className="text-label">실적관리(추진현황) 시트 하나</b>
           {isAdmin ? '를 연결하고' : '입니다'}, 팀장 · 팀원에게 공유합니다. 모든 사람이 추진현황을 열면 이 시트가 뜹니다.

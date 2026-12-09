@@ -1,3 +1,5 @@
+import { gatewayConfigured, gatewayWrite, withGatewayLease, gatewayStatus, SheetsGatewayError, type SheetWriteLease } from './sheetsGateway'
+export type { SheetWriteLease } from './sheetsGateway'
 // 과제관리 시트를 RawSheet로 읽어 오는 두 경로.
 //   A) Google Sheets API -- 링크만 붙여넣으면 로그인 계정 권한으로 읽는다(기본)
 //   B) xlsx 파일 -- 시트에서 "파일 › 다운로드 › xlsx"로 받은 파일(대체 경로)
@@ -97,7 +99,7 @@ async function openSheetsPopup(write = false): Promise<string> {
   return new Promise((resolve, reject) => {
     const client = google.accounts.oauth2.initTokenClient({
       client_id: CLIENT_ID,
-      scope: write ? SHEETS_WRITE_SCOPE : SHEETS_SCOPE,
+      scope: `${write ? SHEETS_WRITE_SCOPE : SHEETS_SCOPE} https://www.googleapis.com/auth/userinfo.email`,
       // 평소에는 이미 로그인한 계정으로 바로 동의 화면을 띄운다(계정 선택 생략).
       ...(choose ? {} : ({ login_hint: getConnectedEmail() ?? undefined } as object)),
       error_callback: (err) =>
@@ -143,8 +145,17 @@ interface GoogleApiError {
   }
 }
 
-async function sheetsFetch<T>(url: string, init?: { method: string; body: string }, write = false): Promise<T> {
+async function sheetsFetch<T>(url: string, init?: { method: string; body: string }, write = false, lease?: SheetWriteLease): Promise<T> {
   const token = await getSheetsToken(write)
+  if(write && gatewayConfigured() && init){
+    try{return await gatewayWrite<T>(token,url,init,lease)}
+    catch(error){
+      if(error instanceof SheetsGatewayError&&(error.code==='AUTH_REQUIRED'||error.status===401)){
+        sheetsToken=null;sheetsWriteToken=null;saveToken('sheets-read',null);saveToken('sheets-write',null);dropLoginToken()
+      }
+      throw error
+    }
+  }
   const res = await fetch(url, {
     method: init?.method ?? 'GET',
     body: init?.body,
@@ -187,6 +198,19 @@ async function sheetsFetch<T>(url: string, init?: { method: string; body: string
     )
   }
   throw new Error(googleErrorText(res.status, text, write ? '시트 저장' : '시트 읽기'))
+}
+
+
+// 구글 저장의 준비(최신 내용 읽기)부터 쓰기·재확인까지 같은 서버 임대 안에서 처리한다.
+export async function withSheetWriteSession<T>(spreadsheetId:string,operation:(lease?:SheetWriteLease)=>Promise<T>,watchTabs:string[]=[]):Promise<T>{
+  if(!gatewayConfigured())return operation()
+  const token=await getSheetsToken(true)
+  return withGatewayLease(token,spreadsheetId,operation,watchTabs)
+}
+export async function getSheetWriteOwner(spreadsheetId:string){
+  if(!gatewayConfigured()||!hasSheetsTokenNow())return null
+  const token=peekLoginToken(SHEETS_WRITE_SCOPE)??(sheetsWriteToken&&sheetsWriteToken.expiresAt-60000>Date.now()?sheetsWriteToken.token:null)
+  return token?gatewayStatus(token,spreadsheetId):null
 }
 
 export interface SheetTabInfo {
@@ -562,41 +586,14 @@ export async function createSheetTab(
   title: string,
   size: { rows: number; cols: number; frozenRows: number; frozenCols: number },
   build: (sheetId: number) => object[],
+  lease?: SheetWriteLease,
 ): Promise<number> {
-  const res = await sheetsFetch<{ replies: { addSheet?: { properties: { sheetId: number } } }[] }>(
-    `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`,
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        requests: [
-          {
-            addSheet: {
-              properties: {
-                title,
-                gridProperties: {
-                  rowCount: size.rows,
-                  columnCount: size.cols,
-                  frozenRowCount: size.frozenRows,
-                  frozenColumnCount: size.frozenCols,
-                  hideGridlines: true, // 기존 추진현황 탭처럼 눈금선 숨김
-                },
-              },
-            },
-          },
-        ],
-      }),
-    },
-    true,
-  )
-  const sheetId = res.replies[0]?.addSheet?.properties.sheetId
-  if (sheetId === undefined) throw new Error('구글시트에 새 탭을 만들지 못했습니다.')
-  const requests = build(sheetId)
-  if (requests.length)
-    await sheetsFetch(
-      `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`,
-      { method: 'POST', body: JSON.stringify({ requests }) },
-      true,
-    )
+  if(gatewayConfigured()&&!lease)return withSheetWriteSession(spreadsheetId,session=>createSheetTab(spreadsheetId,title,size,build,session),[title])
+  // ID를 먼저 정해 탭 생성과 내용 입력을 하나의 원자적 batchUpdate로 보낸다.
+  // 내용 입력이 거절되어도 빈 탭만 남지 않는다.
+  const sheetId=(crypto.getRandomValues(new Uint32Array(1))[0]&0x7fffffff)||1
+  const requests=[{addSheet:{properties:{sheetId,title,gridProperties:{rowCount:size.rows,columnCount:size.cols,frozenRowCount:size.frozenRows,frozenColumnCount:size.frozenCols,hideGridlines:true}}}},...build(sheetId)]
+  await sheetsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`,{method:'POST',body:JSON.stringify({requests})},true,lease)
   return sheetId
 }
 
@@ -607,13 +604,15 @@ export async function replaceSheetTab(
   title: string,
   size: { rows: number; cols: number },
   build: (sheetId: number) => object[],
+  lease?: SheetWriteLease,
 ): Promise<{ sheetId: number; created: boolean }> {
+  if(gatewayConfigured()&&!lease)return withSheetWriteSession(spreadsheetId,session=>replaceSheetTab(spreadsheetId,title,size,build,session),[title])
   const meta = await sheetsFetch<{
     sheets: { properties: { sheetId: number; title: string; index?: number; gridProperties?: { rowCount?: number; columnCount?: number } } }[]
   }>(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties(sheetId,title,index,gridProperties)`)
   const hit = meta.sheets.find((x) => x.properties.title === title)
   if (!hit) {
-    const sheetId = await createSheetTab(spreadsheetId, title, { rows: Math.max(size.rows, 20), cols: size.cols, frozenRows: 0, frozenCols: 0 }, build)
+    const sheetId = await createSheetTab(spreadsheetId, title, { rows: Math.max(size.rows, 20), cols: size.cols, frozenRows: 0, frozenCols: 0 }, build, lease)
     return { sheetId, created: true }
   }
   const sheetId = hit.properties.sheetId
@@ -634,57 +633,59 @@ export async function replaceSheetTab(
     ...build(sheetId),
   ]
   try {
-    await sheetsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests }) }, true)
+    await sheetsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests }) }, true, lease)
     return { sheetId, created: false }
   } catch (e) {
+    if(e instanceof SheetsGatewayError&&(e.code!=='GOOGLE_API'||e.status!==400))throw e
     // 탭에 표(구글시트 「표」) · 보호 범위 등이 있어 제자리에서 못 바꾸면: 새 탭에 쓰고 옛 탭을 지운 뒤 이름 · 순서를 옮긴다
     console.warn('[replaceSheetTab] 제자리 덮어쓰기 실패, 탭을 새로 만들어 교체', e)
     const tmp = `${title}__새로`
-    const newId = await createSheetTab(spreadsheetId, tmp, { rows: Math.max(size.rows, 20), cols: size.cols, frozenRows: 0, frozenCols: 0 }, build)
+    const newId = await createSheetTab(spreadsheetId, tmp, { rows: Math.max(size.rows, 20), cols: size.cols, frozenRows: 0, frozenCols: 0 }, build, lease)
     await sheetBatchUpdate(spreadsheetId, [
       { deleteSheet: { sheetId } },
       { updateSheetProperties: { properties: { sheetId: newId, title, index: hit.properties.index ?? 0 }, fields: 'title,index' } },
-    ])
+    ], lease)
     return { sheetId: newId, created: false }
   }
 }
 
 // 값만 쓰기(RAW -- 수식 · 날짜로 바꾸지 않음). 여러 범위를 한 번에.
-export async function writeValues(spreadsheetId: string, data: { range: string; values: string[][] }[]): Promise<void> {
+export async function writeValues(spreadsheetId: string, data: { range: string; values: string[][] }[], lease?:SheetWriteLease): Promise<void> {
   if (!data.length) return
   await sheetsFetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchUpdate`,
     { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data }) },
-    true,
+    true, lease,
   )
 }
 // 탭 맨 아래에 줄 더하기(변경 기록 등). 탭이 없으면 머리글과 함께 만든다.
 // hidden: 새로 만들 때 숨김 탭으로(시트를 쓰는 사람 눈에 띄지 않게 -- 운영 시트의 변경 기록 등)
-export async function appendRows(spreadsheetId: string, tab: string, header: string[], rows: string[][], opts: { hidden?: boolean } = {}): Promise<void> {
+export async function appendRows(spreadsheetId: string, tab: string, header: string[], rows: string[][], opts: { hidden?: boolean } = {}, lease?:SheetWriteLease): Promise<void> {
+  if(gatewayConfigured()&&!lease)return withSheetWriteSession(spreadsheetId,session=>appendRows(spreadsheetId,tab,header,rows,opts,session),[tab])
   const { tabs } = await fetchSpreadsheetTabs(spreadsheetId)
   if (!tabs.some((t) => t.title === tab)) {
     await sheetBatchUpdate(spreadsheetId, [
       { addSheet: { properties: { title: tab, hidden: opts.hidden === true, gridProperties: { frozenRowCount: 1 } } } },
-    ])
-    await writeValues(spreadsheetId, [{ range: `${quoteTab(tab)}!A1`, values: [header] }])
+    ], lease)
+    await writeValues(spreadsheetId, [{ range: `${quoteTab(tab)}!A1`, values: [header] }], lease)
   }
   await sheetsFetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(`${quoteTab(tab)}!A1`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
     { method: 'POST', body: JSON.stringify({ values: rows }) },
-    true,
+    true, lease,
   )
 }
 
 // 요청 묶음을 그대로 보낸다(쓰기 권한)
-export async function sheetBatchUpdate(spreadsheetId: string, requests: object[]): Promise<void> {
+export async function sheetBatchUpdate(spreadsheetId: string, requests: object[], lease?:SheetWriteLease): Promise<void> {
   if (!requests.length) return
-  await sheetsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests }) }, true)
+  await sheetsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests }) }, true, lease)
 }
 
-export async function writeSheetCells(spreadsheetId: string, sheetGid: number, plan: SheetPlan): Promise<void> {
+export async function writeSheetCells(spreadsheetId: string, sheetGid: number, plan: SheetPlan, lease?:SheetWriteLease): Promise<void> {
   const requests = sheetWriteRequests(sheetGid, plan)
   if (requests.length === 0) return
-  await sheetsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests }) }, true)
+  await sheetsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests }) }, true, lease)
 }
 
 // ---------- B) xlsx ----------

@@ -1,3 +1,5 @@
+import SheetWriteStatus from './SheetWriteStatus'
+import { withSheetWriteSession } from '../../utils/sheetSources'
 import { readReportDocuments } from '../../utils/workReportDocuments'
 import { savedReportPlanRows } from '../../utils/savedReportPlan'
 import { workReportToProgress } from '../../utils/workReportProgress'
@@ -950,6 +952,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
       // 새 시트 만들기: 연도 이름의 새 구글시트 파일을 만들고 그 첫 탭에 표를 쓴다(만든 사람 소유 · 공유는 관리자가 손으로)
       let targetId = link?.spreadsheetId ?? ''
       if (newFile) targetId = await createSpreadsheet(`${d.year ?? now.getFullYear()} 실적관리`, [{ title: d.tabTitle, rows: [['']] }])
+      return await withSheetWriteSession(targetId, async session => {
       const { tabs } = newFile ? { tabs: [] as { title: string }[] } : await fetchSpreadsheetTabs(targetId)
       const taken = (t: string) => tabs.some((x) => x.title.replace(/\s/g, '') === t.replace(/\s/g, ''))
       // 엑셀에서 올릴 때 같은 이름 탭이 이미 있으면 새 탭을 만들지 않고 그 탭에 그대로 덮어쓴다(저장 전에 확인 창으로 한 번 더 묻는다)
@@ -993,7 +996,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
               fields: 'gridProperties.frozenRowCount,gridProperties.frozenColumnCount,gridProperties.hideGridlines',
             },
           },
-        ])
+        ], session)
       else if (updateExisting) await replaceSheetTab(targetId, tabTitle, { rows: ws.rowCount + 100, cols: ws.columnCount + 5 }, (id) => [
           ...worksheetRequests(ws, id),
           {
@@ -1002,10 +1005,11 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
               fields: 'gridProperties.frozenRowCount,gridProperties.frozenColumnCount',
             },
           },
-        ])
+        ], session)
       else
         await createSheetTab(targetId, tabTitle, { rows: ws.rowCount + 100, cols: ws.columnCount + 5, frozenRows: 2, frozenCols }, (id) =>
           worksheetRequests(ws, id),
+          session,
         )
       const fresh = await readFromSheet(targetId, d.year ?? now.getFullYear(), tabTitle)
       // 시트 연도가 됐으니 이 브라우저 연도와 예전에 내려 둔 시트 연도는 정리한다
@@ -1029,6 +1033,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
           : `구글시트에 「${tabTitle}」 탭을 만들었습니다. 이제 이 연도는 시트와 연결됩니다.`,
       )
       return true
+      },[d.tabTitle])
     } catch (e) {
       setError(errText(e, '구글시트에 탭을 만들지 못했습니다.'))
       if(throwOnFailure)throw e
@@ -1730,8 +1735,9 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
     setError('')
     setMessage('')
     try {
+      await withSheetWriteSession(data.spreadsheetId!,async session=>{
       // 연결된 탭이 시트에서 지워졌으면: 저장 대신 이 브라우저 연도로 바꿔 "구글시트로 만들기"를 다시 할 수 있게
-      const { tabs } = await fetchSpreadsheetTabs(data.spreadsheetId)
+      const { tabs } = await fetchSpreadsheetTabs(data.spreadsheetId!)
       if (!tabs.some((t) => t.sheetId === data.sheetGid || t.title === data.tabTitle)) {
         const next = asLocal(data)
         setData(next)
@@ -1743,22 +1749,22 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
         )
         return
       }
-      const fresh = await readFromSheet(data.spreadsheetId, data.year ?? now.getFullYear(), data.tabTitle)
+      const fresh = await readFromSheet(data.spreadsheetId!, data.year ?? now.getFullYear(), data.tabTitle)
       if (fresh.tabTitle !== data.tabTitle) throw new Error(`시트의 추진현황 탭이 「${fresh.tabTitle}」로 바뀌었습니다. 다시 불러온 뒤 입력해 주세요.`)
       const { kept, conflicts, ...plan } = buildSheetWrites(data, fresh, drafts)
-      await writeSheetCells(data.spreadsheetId, data.sheetGid, plan)
+      await writeSheetCells(data.spreadsheetId!, data.sheetGid!, plan, session)
       // 변경 기록(숨김 탭): 못 남겨도 저장은 된 것
       let logNote = ''
       try {
         const at = new Date().toLocaleString('sv-SE', { hour12: false }).slice(0, 16)
         const by = getConnectedEmail() ?? ''
         const log = describeChanges(data, drafts, kept).map((c) => [at, by, data.tabTitle, c.task, c.what, c.before, c.after])
-        if (log.length) await appendRows(data.spreadsheetId, CHANGE_LOG_TAB, CHANGE_LOG_HEADER, log, { hidden: true })
+        if (log.length) await appendRows(data.spreadsheetId!, CHANGE_LOG_TAB, CHANGE_LOG_HEADER, log, { hidden: true }, session)
       } catch {
         logNote = ' (변경 기록은 남기지 못했습니다)'
       }
       // 저장한 뒤 시트를 다시 읽어 화면을 시트와 맞춘다.
-      accept(await readFromSheet(data.spreadsheetId, data.year ?? now.getFullYear(), data.tabTitle))
+      accept(await readFromSheet(data.spreadsheetId!, data.year ?? now.getFullYear(), data.tabTitle))
       updateDrafts(kept)
       clearHistory()
       setOpenKey(null)
@@ -1769,6 +1775,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
             : '') +
           logNote,
       )
+      },[data.tabTitle])
     } catch (e) {
       setError(errText(e, '시트에 저장하지 못했습니다.'))
     } finally {
@@ -2706,6 +2713,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
 
   return (
     <div>
+      {data.spreadsheetId&&<SheetWriteStatus spreadsheetId={data.spreadsheetId}/>}
       {changesOpen && reloadChanges !== null && <ProgressChangesDialog changes={reloadChanges} onClose={() => setChangesOpen(false)}
         onNavigate={navigateToChange}
         onCheck={(index) => setReloadChanges((items) => items?.map((c, i) => i === index ? { ...c, checked: !c.checked } : c) ?? null)}

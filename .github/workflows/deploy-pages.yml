@@ -39,6 +39,7 @@ jobs:
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           VITE_BASE_PATH: /
+          VITE_SHEETS_GATEWAY_URL: ${{ vars.SHEETS_GATEWAY_URL }}
 
       - name: Checkout pace preview branch
         continue-on-error: true
