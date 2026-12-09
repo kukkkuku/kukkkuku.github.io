@@ -3,25 +3,30 @@
  * Script Properties 설정은 README를 참고하세요. */
 // 배포용 파일에는 현재 앱 설정을 채워 제공합니다. 저장소 기본값은 빈 상태(거부)입니다.
 var PACE_SETUP = {clientId:'',accessSheetId:'',sheetIds:[],emails:[]};
-var PACE_VERSION = 'pace-sheets-gateway-v1';
+var PACE_VERSION = 'pace-sheets-gateway-v3';
 var PACE_LEASE_MS = 120000;
 var PACE_RECEIPT_MS = 21600000;
 
 function doGet() { return json_({ok:true, version:PACE_VERSION, configured:!!PropertiesService.getScriptProperties().getProperty('PACE_CLIENT_ID')}); }
 function doPost(e) {
+  var stage='요청 확인';
   try {
     if (!e || !e.postData || e.postData.contents.length > 12000000) fail_('BAD_REQUEST','잘못되었거나 너무 큰 저장 요청입니다.');
     var req = JSON.parse(e.postData.contents);
+    stage='계정 인증';
     var actor = authenticate_(req.accessToken);
+    stage='시트 접근';
     var resource = resource_(req.resourceId, actor, req.accessToken);
     if (req.action === 'status') return json_({ok:true, data:publicLease_(readLease_(resource.key))});
     if (req.action === 'result') return json_({ok:true, data:result_(req.requestId, actor)});
     if (!['acquire','renew','release','write'].includes(req.action)) fail_('BAD_REQUEST','지원하지 않는 요청입니다.');
+    stage='저장 잠금';
     var mutex = LockService.getScriptLock();
     if (!mutex.tryLock(500)) fail_('BUSY','다른 업로드를 처리 중입니다. 잠시 후 다시 저장해 주세요.', {owner:publicLease_(readLease_(resource.key))});
+    stage='저장 '+req.action;
     try { return json_({ok:true, data:locked_(req, actor, resource)}); }
     finally { mutex.releaseLock(); }
-  } catch (err) { return json_({ok:false, error:{code:err.paceCode || 'SERVER_ERROR', message:err.paceCode ? err.message : '공통 저장 창구에서 처리하지 못했습니다. 작성 내용은 유지됩니다.', details:err.paceDetails || null}}); }
+  } catch (err) { return json_({ok:false, error:{code:err.paceCode || 'SERVER_ERROR', message:err.paceCode ? err.message : '공통 저장 오류 ['+stage+']: '+safeError_(err,typeof req!=="undefined"?req:null), details:err.paceDetails || null}}); }
 }
 function locked_(req, actor, resource) {
   var props = PropertiesService.getScriptProperties(), key = resource.key, lease = readLease_(key), now = Date.now();
@@ -187,3 +192,4 @@ function configureGateway(){
   if(PACE_SETUP.emails.length)p.setProperty('PACE_ALLOWED_EMAILS',PACE_SETUP.emails.join(','));
   return setupGateway();
 }
+function safeError_(err,req){var text=String(err&&err.message||'알 수 없는 서버 오류');if(req&&req.accessToken)text=text.split(String(req.accessToken)).join('[인증정보 생략]');return text.replace(/https?:\/\/[^\s]+/g,'[주소 생략]').replace(/Bearer\s+[^\s]+/gi,'[인증정보 생략]').replace(/[A-Za-z0-9_=-]{60,}/g,'[긴 값 생략]').slice(0,180);}

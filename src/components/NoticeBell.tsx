@@ -6,6 +6,7 @@ import { Bell, RefreshCw, Sparkles, Trash2 } from 'lucide-react'
 import { useNoticeCenter } from '../state/NoticeCenter'
 import { refreshToLatest, useUpdateState } from '../utils/appUpdate'
 import IconButton from './IconButton'
+import AppVersion from './AppVersion'
 import Button from './Button'
 import { ic, icSm } from './ui/icon'
 
@@ -34,6 +35,8 @@ export default function NoticeBell() {
   }, [open])
 
   return (
+    <div className="flex items-center gap-1">
+    <AppVersion />
     <div ref={ref} className="relative">
       <IconButton
         onClick={() => setOpen((v) => !v)}
@@ -53,7 +56,7 @@ export default function NoticeBell() {
               <li className="flex items-center gap-2 bg-orange-50/70 px-3 py-2">
                 <Sparkles size={16} strokeWidth={1.9} className="shrink-0 text-orange-600" />
                 <div className="min-w-0 flex-1">
-                  <span className="block text-xs text-orange-700">새 버전</span>
+                  <span className="block text-xs text-orange-700">새 버전{update.next.version ? ` v${update.next.version}` : ''}</span>
                   <span className="block text-label" title={update.next.notes.join(' · ')}>
                     {update.waiting ? '새 버전을 내려받는 중입니다. 준비되면 저절로 새로고침합니다(1~10분)' : update.checking ? '새 버전을 확인하는 중입니다…' : update.next.notes[0] ?? '새 버전이 나왔습니다. 새로고침해야 반영됩니다.'}
                   </span>
@@ -94,6 +97,7 @@ export default function NoticeBell() {
           </ul>
         </div>
       )}
+    </div>
     </div>
   )
 }

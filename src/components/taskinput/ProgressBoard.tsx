@@ -1724,6 +1724,18 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
 
   // 고친 칸만 시트에 쓴다. 쓰기 직전에 시트를 다시 읽어 행을 L2·L3로 다시 찾고,
   // 그사이 누군가 같은 칸을 바꿨으면(불러올 때와 다르면) 그 칸은 쓰지 않고 남겨 둔다.
+  async function checkSaveConnection() {
+    if (!data?.spreadsheetId || saving) return
+    setSaving(true)
+    setError('')
+    setMessage('')
+    try {
+      await withSheetWriteSession(data.spreadsheetId, async () => {}, [data.tabTitle])
+      setMessage('저장 연결 확인 완료 · 시트 내용은 수정하지 않았습니다. 내 작성 내용은 그대로입니다.')
+    } catch (e) {
+      setError(errText(e, '저장 연결 확인에 실패했습니다. 시트 내용은 수정하지 않았습니다.'))
+    } finally { setSaving(false) }
+  }
   async function saveToSheet() {
     setConfirmSave(false)
     if (!data?.spreadsheetId || data.sheetGid === null) return
@@ -2767,7 +2779,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
       {newYearDialog}
       {confirmDialog}
       {sheetSettings}
-      {error && <ErrorBox error={error} onRetryAccount={() => loadFromSheet(true)} />}
+      {error && <ErrorBox error={error} onRetryAccount={() => loadFromSheet(true)} onCheck={data.spreadsheetId && !saving ? () => void checkSaveConnection() : undefined} />}
 
       {/* 진척률: 같은 연도 · 고친 내용으로 센다(추진현황 화면은 숨겨 두고 그대로 유지) */}
       {view === 'rate' && <ProgressRate data={data} drafts={drafts} l1s={l1s} asOfDefault={currentKey} />}
@@ -3624,10 +3636,11 @@ function StartCard({
   )
 }
 
-function ErrorBox({ error, onRetryAccount }: { error: string; onRetryAccount: () => void }) {
+function ErrorBox({ error, onRetryAccount, onCheck }: { error: string; onRetryAccount: () => void; onCheck?: () => void }) {
   return (
     <div className="mt-3 rounded-card bg-danger/[0.06] px-3 py-2 text-left text-[length:calc(14px*var(--ui-fs,1))] text-danger">
       {error}
+      {onCheck && <button type="button" onClick={onCheck} className="ml-2 font-medium underline">저장 연결 확인</button>}
       {/계정|로그인|인증|권한/.test(error) && <button onClick={onRetryAccount} className="ml-2 font-medium underline">
         다른 계정으로 다시 시도
       </button>}

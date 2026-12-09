@@ -14,6 +14,8 @@ function buildId(): string {
   }
 }
 const BUILD_ID = buildId()
+const APP_VERSION = (JSON.parse(readFileSync(new URL('./app-version.json', import.meta.url), 'utf8')) as { version: string }).version
+if (!/^\d+\.\d+\.\d+\.\d+$/.test(APP_VERSION)) throw new Error('앱 버전은 1.0.0.1 형식이어야 합니다.')
 
 // 업데이트 내용: release-notes.json 맨 위 항목(배포할 때 한 줄씩 적는다)
 function latestNotes(): string[] {
@@ -31,10 +33,13 @@ function versionFile(): Plugin {
     apply: 'build',
     // index.html에도 같은 id를 적어 둔다 -- 새로고침 전에 새 index.html이 정말 내려오는지 확인용(utils/appUpdate.ts · index.html의 스스로 확인)
     transformIndexHtml() {
-      return [{ tag: 'meta', attrs: { name: 'app-build', content: BUILD_ID }, injectTo: 'head-prepend' }]
+      return [
+        { tag: 'meta', attrs: { name: 'app-build', content: BUILD_ID }, injectTo: 'head-prepend' },
+        { tag: 'meta', attrs: { name: 'app-version', content: APP_VERSION }, injectTo: 'head-prepend' },
+      ]
     },
     generateBundle() {
-      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ id: BUILD_ID, notes: latestNotes() }) })
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ id: BUILD_ID, version: APP_VERSION, notes: latestNotes() }) })
     },
   }
 }
@@ -42,5 +47,5 @@ function versionFile(): Plugin {
 export default defineConfig(({ command }) => ({
   base: command === 'build' ? (process.env.VITE_BASE_PATH ?? '/') : '/',
   plugins: [react(), versionFile()],
-  define: { __APP_BUILD__: JSON.stringify(BUILD_ID) },
+  define: { __APP_BUILD__: JSON.stringify(BUILD_ID), __APP_VERSION__: JSON.stringify(APP_VERSION) },
 }))

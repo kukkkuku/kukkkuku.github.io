@@ -17,6 +17,8 @@ React 18 + TypeScript + Vite + Tailwind. 데이터는 브라우저(localStorage,
 
 ## 배포할 때마다 같이 하는 일
 
+- `app-version.json`의 네 자리 버전 마지막 번호를 배포마다 1 올린다(예: 1.0.0.1 → 1.0.0.2). 같은 코드 재빌드는 같은 번호 유지. 앱 표시와 version.json은 이 파일을 함께 사용한다.
+
 1. `release-notes.json` 맨 위 항목(`items[0]`의 앞쪽)에 이번 변경을 한 줄씩 넣는다(앱의 「새 버전」 알림에 보임). 기존 줄을 덮어쓰지 않게 주의.
 2. `docs/MANUAL-TODO.md` 끝에 매뉴얼에 반영할 내용을 `- [ ] …` 한 줄로 덧붙인다.
    **매뉴얼(`docs/manual-src/`, `public/manual/`)은 사용자가 「매뉴얼 수정하자」고 할 때만** 한 번에 고친다. 그 전에는 매뉴얼을 다시 만들지 않는다.

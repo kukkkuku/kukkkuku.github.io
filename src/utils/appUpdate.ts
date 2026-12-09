@@ -11,10 +11,14 @@ import { useSyncExternalStore } from 'react'
 import { LOGIN_EVENT } from './googleDrive'
 
 export interface UpdateState {
-  next: { id: string; notes: string[] } | null
+  next: RemoteVersion | null
+  latest: RemoteVersion | null
+  checkedAt: number | null
+  checkStatus: 'idle' | 'checking' | 'ok' | 'error'
   waiting: boolean // 새 index.html이 아직 안 내려와 15초마다 다시 확인 중
   checking: boolean // 누른 직후 새 화면 파일을 확인하는 몇 초
 }
+interface RemoteVersion { id: string; version?: string; notes: string[] }
 
 // 새로고침으로 붙인 ?v= · ?t=는 주소에서 지운다(북마크 · 공유 주소가 지저분해지지 않게)
 function dropVersionParam() {
@@ -37,7 +41,7 @@ const openedFor = (() => {
   }
 })()
 
-let state: UpdateState = { next: null, waiting: !!openedFor && openedFor > __APP_BUILD__, checking: false }
+let state: UpdateState = { next: null, latest: null, checkedAt: null, checkStatus: 'idle', waiting: !!openedFor && openedFor > __APP_BUILD__, checking: false }
 const listeners = new Set<() => void>()
 function set(patch: Partial<UpdateState>) {
   state = { ...state, ...patch }
@@ -49,15 +53,28 @@ function fetchFresh(url: string): Promise<Response> {
   const signal = typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(8000) : undefined
   return fetch(url, { cache: 'no-store', signal })
 }
-async function fetchRemote(): Promise<{ id: string; notes: string[] } | null> {
+async function fetchRemote(): Promise<RemoteVersion | null> {
   try {
     const r = await fetchFresh(`${import.meta.env.BASE_URL}version.json?t=${Date.now()}`)
     if (!r.ok) return null
-    const v = (await r.json()) as { id?: unknown; notes?: unknown }
-    return v && typeof v.id === 'string' ? { id: v.id, notes: Array.isArray(v.notes) ? (v.notes as string[]) : [] } : null
+    const v = (await r.json()) as { id?: unknown; version?: unknown; notes?: unknown }
+    return v && typeof v.id === 'string' ? { id: v.id, version: typeof v.version === 'string' ? v.version : undefined, notes: Array.isArray(v.notes) ? (v.notes as string[]) : [] } : null
   } catch {
     return null
   }
+}
+let activeCheck: Promise<void> | null = null
+export function checkForUpdates(): Promise<void> {
+  if (activeCheck) return activeCheck
+  set({ checkStatus: 'checking' })
+  activeCheck = (async () => {
+    const v = await fetchRemote()
+    if (!v) { set({ checkStatus: 'error' }); return }
+    set({ latest: v, checkedAt: Date.now(), checkStatus: 'ok',
+      ...(v.id > __APP_BUILD__ && (!state.next || state.next.id <= v.id) ? { next: v } : {}),
+    })
+  })().finally(() => { activeCheck = null })
+  return activeCheck
 }
 async function htmlBuildId(): Promise<string | null> {
   try {
@@ -100,8 +117,7 @@ export function startUpdateWatch(): void {
   const check = async () => {
     if (Date.now() - last < 30 * 1000) return
     last = Date.now()
-    const v = await fetchRemote()
-    if (v && v.id > __APP_BUILD__ && (!state.next || state.next.id < v.id)) set({ next: v })
+    await checkForUpdates()
   }
   void check()
   window.setInterval(() => void check(), 10 * 60 * 1000)
