@@ -1,5 +1,4 @@
 import FileChip from '../ui/FileChip'
-import OWProgressDialog from './OWProgressDialog'
 import { getConnectedEmail } from '../../utils/googleDrive'
 import { actualDocumentFromPlan, activeReportDocument, readReportDocuments, markReportDocument, saveReportDocument, reportDocumentId, reportDocumentFingerprint, saveReportDocumentTemplate, readReportDocumentTemplate, type ReportDocument } from '../../utils/workReportDocuments'
 import { annualReportEdits, legacyReportYear, reportOutputLines, reportOutputName, type ReportFileKind } from '../../utils/workReportAnnual'
@@ -36,7 +35,7 @@ function readEdits(key: string): ReportEdits {
 function readReview(key:string):ReportReviewEdits{
   try{const value=JSON.parse(localStorage.getItem(key)??'null');return value&&value.patches&&Array.isArray(value.removed)&&Array.isArray(value.added)?value:emptyReportReview()}catch{return emptyReportReview()}
 }
-export default function WorkReport({ data, drafts, l1s, onCreateProgress, takenYears=[] }: { onCreateProgress?:(data:ProgressData)=>void;takenYears?:number[];data: ProgressData; drafts: Drafts; l1s: string[] }) {
+export default function WorkReport({ data, drafts, l1s, onCreateProgress }: { onCreateProgress?:(year:number,rows:WorkReportRow[])=>void;data: ProgressData; drafts: Drafts; l1s: string[] }) {
   const [initialDocument]=useState(activeReportDocument)
   const [documents,setDocuments]=useState(readReportDocuments)
   const [documentId,setDocumentId]=useState(initialDocument?.id??'')
@@ -46,7 +45,6 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, takenY
   const [reportYear, setReportYear] = useState(initialDocument?.year??data.year ?? new Date().getFullYear())
   const [storageBase,setStorageBase] = useState(initialDocument?.storageBase??`work-report:v1:${accountScope()}:${reportSourceKey(data)}`)
   const [creating,setCreating]=useState(false)
-  const [makingProgress,setMakingProgress]=useState(false)
   const [newYear,setNewYear]=useState(reportYear)
   const [newKind,setNewKind]=useState<ReportFileKind>('plan')
   const legacyYear=legacyReportYear(readEdits(storageBase),data.year??new Date().getFullYear(),readReview(`${storageBase}:excel`))
@@ -270,7 +268,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, takenY
     setExcluded(nextExcluded);setReview(nextReview);void saveDocument(edits,nextReview,nextExcluded)
     setEditingKey(null)
   }
-  const outputActions=<>{onCreateProgress&&<Button size="sm" disabled={busy||!outputLines.length} onClick={()=>setMakingProgress(true)}><FileSpreadsheet {...icSm}/>추진현황 만들기</Button>}<Button size="sm" disabled={busy||!outputLines.length} onClick={()=>void downloadProgress()}><Download {...icSm}/>추진현황 엑셀</Button><Button size="sm" variant="primary" disabled={busy||!outputLines.length||!template} onClick={()=>void download()}><Download {...icSm}/>{busy?'처리 중…':`${reportYear}년 ${fileKind==='plan'?'계획':'실적'} 다운로드`}</Button></>
+  const outputActions=<>{onCreateProgress&&<Button size="sm" disabled={busy||!outputLines.length} onClick={()=>onCreateProgress?.(reportYear,reportReviewToTasks(outputLines,rows))}><FileSpreadsheet {...icSm}/>추진현황 만들기</Button>}<Button size="sm" disabled={busy||!outputLines.length} onClick={()=>void downloadProgress()}><Download {...icSm}/>추진현황 엑셀</Button><Button size="sm" variant="primary" disabled={busy||!outputLines.length||!template} onClick={()=>void download()}><Download {...icSm}/>{busy?'처리 중…':`${reportYear}년 ${fileKind==='plan'?'계획':'실적'} 다운로드`}</Button></>
   const editActions=<>{review.removed.length>0&&<Button size="sm" onClick={undoRemoval}><RotateCcw size={14}/>삭제 취소</Button>}<span className="whitespace-nowrap text-xs text-label-2">{filtered.length!==listRows.length&&`${filtered.length}개 표시 · `}{selectedTasks.length}개 업무 · {selectedCount}행 출력</span></>
   return <section className="space-y-2">
     <h1 className="sr-only">업무실적·업무계획</h1>
@@ -318,7 +316,6 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, takenY
       </div>}
       </div>
     </div>
-    {makingProgress&&onCreateProgress&&<OWProgressDialog defaultYear={reportYear} rows={reportReviewToTasks(outputLines,rows)} takenYears={takenYears} onCreate={onCreateProgress} onClose={()=>setMakingProgress(false)}/>}
     {creating&&<Modal title="새 업무 작성본 만들기" size="md" busy={busy} onClose={()=>setCreating(false)} footer={<><Button onClick={()=>setCreating(false)}>취소</Button><Button variant="primary" disabled={busy||newYear<2000||newYear>2100} onClick={()=>void createDocument()}>만들기</Button></>}><div className="grid grid-cols-2 gap-3"><label className="text-sm text-label-2">연도<input aria-label="새 작성본 연도" type="number" min={2000} max={2100} value={newYear} onChange={e=>setNewYear(Number(e.target.value))} className={inputClass}/></label><label className="text-sm text-label-2">구분<Select aria-label="새 작성본 구분" value={newKind} onChange={e=>setNewKind(e.target.value as ReportFileKind)} className="h-8 w-full px-2.5"><option value="plan">업무계획</option><option value="actual">업무실적</option></Select></label></div>{documents.some(d=>d.id===reportDocumentId(newYear,newKind))&&<p className="mt-3 text-xs text-label-2">같은 연도·구분의 작성본이 있어 불러옵니다.</p>}</Modal>}
     {editingKey && editCopy && <Modal title="업무 내용·계획·실적 작성" size="report" onClose={()=>setEditingKey(null)} sub={fileKind==='plan'?'업무계획을 작성합니다.':'실적 작성본을 수정합니다. 저장된 계획은 유지됩니다.'} footer={<><Button variant="ghost" onClick={()=>{const r=listRows.find(r=>r.key===editingKey);if(r)setEditCopy(reportRowDefaults({...r},people,!!template?.fields?.includes('Z')))}}><RotateCcw {...icSm} />원본으로 되돌리기</Button><Button onClick={()=>setEditingKey(null)}>취소</Button><Button variant="primary" disabled={!editCopy.task.trim()} onClick={saveEdit}>작성 내용 저장</Button></>}>
       {formError && <p role="alert" className="mb-4 text-sm text-danger">{formError}</p>}

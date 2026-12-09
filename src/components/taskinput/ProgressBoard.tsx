@@ -1,7 +1,6 @@
 import { readReportDocuments } from '../../utils/workReportDocuments'
 import { savedReportPlanRows } from '../../utils/savedReportPlan'
 import { workReportToProgress } from '../../utils/workReportProgress'
-import OWProgressDialog from './OWProgressDialog'
 import { progressChanges, type ProgressChange } from '../../utils/progressChanges'
 import ProgressChangesDialog from './ProgressChangesDialog'
 // 과제 입력 › 추진현황 -- 구글시트 「YYYY 추진현황」 탭을 통째로 읽어 L1마다 탭을 만들고,
@@ -143,7 +142,7 @@ import { blankProgress, materialize, sheetToData, worksheetRequests } from '../.
 import NewYearDialog, { type NewYearOptions } from './NewYearDialog'
 import ProgressRate from './ProgressRate'
 import WorkReport from './WorkReport'
-import { reportSourceKey } from '../../utils/workReport'
+import { reportSourceKey, type WorkReportRow } from '../../utils/workReport'
 import SheetImportPanel from '../work/SheetImportPanel'
 import { AppProvider } from '../../state/AppContext'
 import { takeIntent, useAppMode } from '../../state/AppMode'
@@ -657,7 +656,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
     saveShelf(next)
   }
   const [newYearOpen, setNewYearOpen] = useState(false)
-  const [owYear,setOWYear]=useState<number|null>(null)
+  const [newYearSeed,setNewYearSeed]=useState<{year:number;rows:WorkReportRow[]}|null>(null)
   useEffect(() => {
     if (takeIntent('newYear')) setNewYearOpen(true)
   }, [])
@@ -830,21 +829,20 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
     } else setShelf(rest)
     setMessage(`「${id.slice(6).replace(/추진현황/, '실적관리')}」(이 브라우저)를 지웠습니다.`)
   }
-  function createFromOW(next:ProgressData){
-    if([dataRef.current,...Object.values(shelfRef.current).map(p=>p.data)].some(item=>item?.year===next.year)){toast('이미 있는 연도입니다. 다른 연도로 만들어 주세요.','info');return}
-    const cur=currentProject(),rest={...shelfRef.current}
-    if(cur)rest[shelfKeyOf(cur.data)]=cur
-    activate({data:{...next,local:true},drafts:{edits:{},newRows:[]}},rest)
-    if(next.year)setAppYear(next.year)
-    setTaskMenu('progress');setMessage(`OW 업무 데이터 ${next.rows.length}건으로 ${next.year} 추진현황을 만들었습니다. 기존 표 형식과 다른 연도는 유지됩니다.`)
+  function startProgressCreation(year:number, rows:WorkReportRow[]) {
+    setNewYearSeed({year,rows});setNewYearOpen(true)
   }
-  function createYear(o: NewYearOptions) {
-    setNewYearOpen(false)
+  async function createYear(o: NewYearOptions):Promise<boolean> {
     try {
       const cur = currentProject()
       let base = blankProgress(o.year)
       let rows: NewRow[] = []
-      if (o.mode === 'plan') {
+      const existing = [cur,...Object.values(shelfRef.current)].find(p=>p?.data.local&&p.data.year===o.year)
+      if (o.mode === 'existing' && !existing) throw new Error('이 연도의 브라우저 추진현황이 없습니다.')
+      if (o.mode === 'current' || o.mode === 'excel') {
+        if (!o.sourceRows?.length) throw new Error('가져올 업무 데이터가 없습니다.')
+        base = workReportToProgress(o.sourceRows, o.year)
+      } else if (o.mode === 'plan') {
         const plan = readReportDocuments().find(document => document.year === o.year && document.kind === 'plan')
         if (!plan) throw new Error(`${o.year}년 업무계획을 먼저 작성하고 저장해 주세요.`)
         const plannedRows = savedReportPlanRows(plan)
@@ -881,19 +879,27 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
         if (!rows.length) rows = [makeNewRow({ l1: srcL1s[0] ?? o.l1, l2: '새 구분', l2Tag: null, h: null })]
       } else rows = [makeNewRow({ l1: o.l1, l2: '새 구분', l2Tag: null, h: null })]
       const order = Array.from(new Set(rows.map((n) => n.l1)))
-      const made = o.mode === 'plan' ? { data: base, left: [] as NewRow[] } : materialize(base, { edits: {}, newRows: rows }, order)
-      const project: ShelfItem = { data: { ...made.data, local: true, yearTabs: undefined }, drafts: { edits: {}, newRows: made.left } }
+      const made = ['plan','current','excel','existing'].includes(o.mode) ? { data: base, left: [] as NewRow[] } : materialize(base, { edits: {}, newRows: rows }, order)
+      const project: ShelfItem = o.mode === 'existing' ? existing! : { data: { ...made.data, local: true, yearTabs: undefined }, drafts: { edits: {}, newRows: made.left } }
+      if (o.target === 'sheet' || o.target === 'file') {
+        const ok = await createInSheet(project, o.target === 'file', o.mode === 'existing', true)
+        if (ok) { setAppYear(o.year);setTaskMenu('progress') }
+        return !!ok
+      }
+      if(o.mode!=='existing'&&[cur,...Object.values(shelfRef.current)].some(p=>p?.data.year===o.year))throw new Error('이미 있는 연도입니다. 기존 추진현황을 열거나 시트에 저장해 주세요.')
       const rest = { ...shelfRef.current }
       if (cur) rest[shelfKeyOf(cur.data)] = cur
+      delete rest[shelfKeyOf(project.data)]
       activate(project, rest)
       setAppYear(o.year)
-      if (o.target === 'sheet' || o.target === 'file') return void createInSheet(project, o.target === 'file') // 이어서 연결된 시트에 탭을 만든다(실패하면 이 브라우저 연도로 남음)
+      setTaskMenu('progress')
       if (made.left[0]) setOpenKey(NEW_PREFIX + made.left[0].id) // 첫 과제 이름부터 입력
       setMessage(
         `「${o.year} 실적관리」를 만들었습니다. 이 브라우저에 저장됩니다${canManage ? ' · 머리의 「시트 › 탭 ⌄」 메뉴의 "구글시트로 만들기"로 시트에 만들 수 있습니다' : ''}.`,
       )
+      return true
     } catch (e) {
-      setError(errText(e, '새 연도를 만들지 못했습니다.'))
+      throw new Error(errText(e, '새 연도를 만들지 못했습니다.'))
     }
   }
   // 이 브라우저에서 만든 연도: 고친 내용을 표에 굳혀 저장
@@ -914,7 +920,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
   }
   // 이 브라우저에서 만든 연도 → 연결된 구글시트 파일에 「YYYY 추진현황」 탭을 만들어 통째로 쓴다(관리자)
   // proj: 방금 만든 연도(아직 화면 상태에 반영되기 전)를 바로 올릴 때
-  async function createInSheet(proj?: ShelfItem, newFile = false) {
+  async function createInSheet(proj?: ShelfItem, newFile = false, moveLocal = !proj, throwOnFailure = false) {
     const d = proj?.data ?? data
     const dr = proj?.drafts ?? drafts
     const order = proj ? Array.from(new Set([...proj.data.rows.map((r) => r.l1), ...proj.drafts.newRows.map((n) => n.l1)])) : l1s
@@ -1003,7 +1009,10 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
         )
       const fresh = await readFromSheet(targetId, d.year ?? now.getFullYear(), tabTitle)
       // 시트 연도가 됐으니 이 브라우저 연도와 예전에 내려 둔 시트 연도는 정리한다
-      const rest = Object.fromEntries(Object.entries(shelfRef.current).filter(([, x]) => x.data.local))
+      const rest = { ...shelfRef.current }
+      const prior = currentProject()
+      if(prior&&shelfKeyOf(prior.data)!==`sheet:${tabTitle}`)rest[shelfKeyOf(prior.data)]=prior
+      if(moveLocal)delete rest[`local:${d.tabTitle}`]
       if (newFile) {
         // 새 파일을 지금 연결 시트로(공유 시트와 다르면 이 브라우저에 기억)
         const clean = sheetUrl(targetId)
@@ -1019,8 +1028,11 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
           ? `엑셀 내용으로 「${tabTitle}」 탭을 덮어썼습니다. 새 탭은 만들지 않았고, 이 탭과 연결됩니다.`
           : `구글시트에 「${tabTitle}」 탭을 만들었습니다. 이제 이 연도는 시트와 연결됩니다.`,
       )
+      return true
     } catch (e) {
       setError(errText(e, '구글시트에 탭을 만들지 못했습니다.'))
+      if(throwOnFailure)throw e
+      return false
     } finally {
       setSaving(false)
     }
@@ -2020,22 +2032,23 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
     />
   )
   const newYearDialog = <>
-    {owYear!==null&&<OWProgressDialog defaultYear={owYear} takenYears={[...allYears,...(data?.year?[data.year]:[])]} onCreate={createFromOW} onClose={()=>setOWYear(null)}/>}
     {newYearOpen&&<NewYearDialog
-      defaultYear={allYears.length ? Math.max(...allYears) + 1 : now.getFullYear()}
+      defaultYear={newYearSeed?.year??(allYears.length ? Math.max(...allYears) + 1 : now.getFullYear())}
+      currentRows={newYearSeed?.rows}
+      sheetTaken={allSheetTabs}
+      localProjects={[curProject,...Object.values(shelf)].filter(p=>p?.data.local).map(p=>({year:p!.data.year??now.getFullYear(),count:p!.data.rows.length}))}
       taken={[...localTabs.map((t) => t.slice(6)), ...allSheetTabs]}
       inheritFrom={curProject?.data.tabTitle ?? null}
       plans={readReportDocuments().filter(document => document.kind === 'plan').map(document => ({year: document.year, count: savedReportPlanRows(document).length}))}
       onCreate={createYear}
-      onImportOW={year=>{setNewYearOpen(false);setOWYear(year)}}
-      onClose={() => setNewYearOpen(false)}
+      onClose={() => {setNewYearOpen(false);setNewYearSeed(null)}}
       sheetName={canManage && isSheetsApiConfigured() && parseSheetUrl(sheetLink) && !protectedLink ? sheetName : undefined}
       canCreateFile={canManage && isSheetsApiConfigured()}
     />}
   </>
 
   // (훅은 아래 early return 앞에 둔다 -- 데이터가 없다가 생길 때 「훅 개수가 달라짐」 오류가 나지 않게)
-  if (!data && view === 'report') return <WorkReport onCreateProgress={createFromOW} takenYears={allYears} data={blankProgress(now.getFullYear())} drafts={{edits:{},newRows:[]}} l1s={[]} />
+  if (!data && view === 'report') return <><WorkReport onCreateProgress={startProgressCreation} data={blankProgress(now.getFullYear())} drafts={{edits:{},newRows:[]}} l1s={[]} />{newYearDialog}{confirmDialog}</>
   if (!data) {
     return (
       <>
@@ -2744,7 +2757,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
 
       {/* 진척률: 같은 연도 · 고친 내용으로 센다(추진현황 화면은 숨겨 두고 그대로 유지) */}
       {view === 'rate' && <ProgressRate data={data} drafts={drafts} l1s={l1s} asOfDefault={currentKey} />}
-      {view === 'report' && <WorkReport key={reportSourceKey(data)} onCreateProgress={createFromOW} takenYears={[...allYears,...(data.year?[data.year]:[])]} data={data} drafts={drafts} l1s={l1s} />}
+      {view === 'report' && <WorkReport key={reportSourceKey(data)} onCreateProgress={startProgressCreation} data={data} drafts={drafts} l1s={l1s} />}
       <div className={view !== 'progress' ? 'hidden' : ''}>
         {statusBar}
         {/* 연도 ▾ + L1 탭(우클릭 = 숨기기 · 이 그룹만 보기, 끝의 +로 추가) + 오른쪽 그룹 숨기기 */}
