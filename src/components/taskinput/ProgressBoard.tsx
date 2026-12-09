@@ -3638,9 +3638,9 @@ function StartCard({
 
 function ErrorBox({ error, onRetryAccount, onCheck }: { error: string; onRetryAccount: () => void; onCheck?: () => void }) {
   return (
-    <div className="mt-3 rounded-card bg-danger/[0.06] px-3 py-2 text-left text-[length:calc(14px*var(--ui-fs,1))] text-danger">
+    <div className="relative z-30 mt-3 flex flex-wrap items-center gap-2 rounded-card bg-danger/[0.06] px-3 py-2 text-left text-[length:calc(14px*var(--ui-fs,1))] text-danger">
       {error}
-      {onCheck && <button type="button" onClick={onCheck} className="ml-2 font-medium underline">저장 연결 확인</button>}
+      {onCheck && <button type="button" onClick={onCheck} className="pointer-events-auto shrink-0 rounded-control border border-danger/30 bg-white px-3 py-2 font-medium">저장 연결 확인</button>}
       {/계정|로그인|인증|권한/.test(error) && <button onClick={onRetryAccount} className="ml-2 font-medium underline">
         다른 계정으로 다시 시도
       </button>}
