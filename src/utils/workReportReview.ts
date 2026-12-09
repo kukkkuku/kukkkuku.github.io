@@ -3,7 +3,7 @@ import type { WorkReportRow } from './workReport'
 import { canonicalReportTeam } from './reportTeams'
 export type ReportCell=string|number|null
 export interface ReportExcelLine { id:string; sourceKey:string; values:ReportCell[]; supervisor?:boolean }
-export interface ReportReviewEdits { patches:Record<string,Record<number,string>>; removed:string[]; added:(ReportExcelLine&{afterId?:string})[] }
+export interface ReportReviewEdits { patches:Record<string,Record<number,string>>; removed:string[]; added:(ReportExcelLine&{afterId?:string})[]; order?:string[]; common?:Record<string,Record<string,string>> }
 export const emptyReportReview=():ReportReviewEdits=>({patches:{},removed:[],added:[]})
 export const REPORT_HEADERS=['NO','구분','본부/공통','LV1 (업무분장)','LV2 (세부업무)','LV3 (업무명)','과제/일반','과제명','난이도','중요도','신규/개선','본부','실','팀','이름','직급','직책','수행/점검','경력','희망','지시','교육','단위업무시간','반복주기','연간소요시간','성과지표','단위','년목표','착수 계획','중간 계획','완료 계획','착수 실적','중간 실적','완료 실적']
 const dateCols=[28,29,30,31,32,33]
@@ -42,6 +42,8 @@ export function applyReportReview(base:ReportExcelLine[],edits:ReportReviewEdits
   }
   for(const row of base)visit(row)
   for(const row of edits.added)if(!row.afterId&&(!row.sourceKey||row.sourceKey.startsWith('manual:')||selectedKeys.has(row.sourceKey)))visit(row)
+  const order=new Map((edits.order??[]).map((id,index)=>[id,index]))
+  if(order.size)all.sort((a,b)=>(order.get(a.id)??Number.MAX_SAFE_INTEGER)-(order.get(b.id)??Number.MAX_SAFE_INTEGER))
   const revised=all.filter(r=>!edits.removed.includes(r.id)).map((row,i)=>{
     const values=[...row.values],patch=edits.patches[row.id]??{}
     for(const [col,text] of Object.entries(patch)){
@@ -70,19 +72,49 @@ export function reportReviewValues(lines:ReportExcelLine[]):ReportCell[][]{
     return value
   }))
 }
-export function reportReviewToTasks(lines:ReportExcelLine[],source:WorkReportRow[]):WorkReportRow[]{
-  const result=new Map<string,WorkReportRow>()
+export interface ReportListRow extends WorkReportRow { excelIds:string[]; sourceKey:string }
+const columnName=(index:number)=>{let name='';for(let n=index+1;n;n=Math.floor((n-1)/26))name=String.fromCharCode(65+(n-1)%26)+name;return name}
+export function reportReviewToTasks(lines:ReportExcelLine[],source:WorkReportRow[],common:ReportReviewEdits['common']={},includeBlank=false):ReportListRow[]{
+  const result=new Map<string,ReportListRow>()
   for(const line of lines){
     if(line.supervisor)continue
     const v=line.values
-    if(!String(v[5]??'').trim())continue
+    if(!includeBlank&&!String(v[5]??'').trim())continue
     const dates=dateCols.map(c=>reportCellText(v[c],c))
-    const key=JSON.stringify([line.sourceKey,v[5],v[13],dates])
+    const key=JSON.stringify([line.sourceKey,...v.slice(1,14),dates])
     const original=source.find(r=>r.key===line.sourceKey)
     let task=result.get(key)
-    if(!task){task={key,sourceRow:0,area:String(v[1]??''),category:String(v[3]??''),group:String(v[4]??''),task:String(v[5]??''),type:String(v[6]??''),team:canonicalReportTeam(String(v[13]??'')),assignees:'',status:original?.status??'',planStart:dates[0],planMid:dates[1],planEnd:dates[2],actualStart:dates[3],actualMid:dates[4],actualEnd:dates[5],months:[],focus:original?.focus,sourceNote:original?.sourceNote};result.set(key,task)}
+    if(!task){
+      const ow={...Object.fromEntries(Array.from({length:20},(_,i)=>i+8).map(col=>[columnName(col),reportCellText(v[col],col)])),...original?.ow,...common?.[`list:${line.id}`],...Object.fromEntries([8,9,10,11,12].map(col=>[columnName(col),reportCellText(v[col],col)]))}
+      task={key:`list:${line.id}`,sourceKey:line.sourceKey,excelIds:[],sourceRow:original?.sourceRow??0,area:String(v[1]??''),category:String(v[3]??''),group:String(v[4]??''),task:String(v[5]??''),type:String(v[6]??''),team:canonicalReportTeam(String(v[13]??'')),assignees:'',status:original?.status??'',planStart:dates[0],planMid:dates[1],planEnd:dates[2],actualStart:dates[3],actualMid:dates[4],actualEnd:dates[5],months:original?.months??[],focus:original?.focus,sourceNote:original?.sourceNote,ow,peopleInfo:{}}
+      // 담당자와 팀은 전용 필드에서 출력한다.
+      for(const col of ['N','O','P','Q','R'])delete task.ow![col]
+      task.ow!.H=String(v[7]??'')
+      result.set(key,task)
+    }
+    task.excelIds.push(line.id)
     const person=String(v[14]??'').trim()
-    if(person){const names=task.assignees?task.assignees.split(', '):[];if(!names.includes(person))task.assignees=[...names,person].join(', ')}
+    if(person){
+      const names=task.assignees?task.assignees.split(', '):[]
+      if(!names.includes(person))task.assignees=[...names,person].join(', ')
+      task.peopleInfo![person]=Object.fromEntries([11,12,...Array.from({length:13},(_,i)=>i+15)].map(col=>[columnName(col),reportCellText(v[col],col)]))
+    }
   }
   return [...result.values()]
+}
+export function editReportListRow(lines:ReportExcelLine[],review:ReportReviewEdits,original:ReportListRow,edited:WorkReportRow):ReportReviewEdits{
+  const existing=lines.filter(line=>original.excelIds.includes(line.id)),used=new Set<string>()
+  const patches={...review.patches},added=[...review.added],removed=new Set(review.removed)
+  const replacements=reportValues([edited],true).map(values=>{
+    const match=existing.find(line=>!used.has(line.id)&&String(line.values[14]??'')===String(values[14]??''))??existing.find(line=>!used.has(line.id)&&!String(line.values[14]??'').trim())
+    const id=match?.id??`manual:${crypto.randomUUID()}`
+    used.add(id);removed.delete(id)
+    if(!match)added.push({id,sourceKey:original.sourceKey,values,afterId:original.excelIds[original.excelIds.length-1]})
+    patches[id]=Object.fromEntries(values.map((value,col)=>[col,reportCellText(value,col)]))
+    return id
+  })
+  for(const line of existing)if(!used.has(line.id))removed.add(line.id)
+  const order:string[]=[];let inserted=false
+  for(const line of lines){if(original.excelIds.includes(line.id)){if(!inserted){order.push(...replacements);inserted=true}}else order.push(line.id)}
+  return {...review,patches,added,removed:[...removed],order,common:{...review.common,...Object.fromEntries(replacements.map(id=>[`list:${id}`,{...edited.ow}]))}}
 }
