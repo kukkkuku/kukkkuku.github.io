@@ -210,7 +210,7 @@ function sheetSig(d: ProgressData): string {
   return JSON.stringify([
     d.fields.map((f) => [f.id, f.label]),
     d.weekCols.map((w) => w.key),
-    d.rows.map((r) => [r.key, r.h, r.l1, r.l2Tag, r.values, r.weeks, r.fills, r.bg, r.notes, r.fmt ?? null]),
+    d.rows.map((r) => [r.key, r.h, r.l1, r.l2, r.l3, r.l2Tag, r.values, r.weeks, r.fills, r.bg, r.notes, r.fmt ?? null]),
   ])
 }
 // 저장 안 한 내 변경 중, 그사이 다른 팀원이 시트에서도 바꾼 칸 수(새 내용을 받으면 저장 때 내 값으로 덮어쓰게 되는 칸)
@@ -1751,6 +1751,12 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
       }
       const fresh = await readFromSheet(data.spreadsheetId!, data.year ?? now.getFullYear(), data.tabTitle)
       if (fresh.tabTitle !== data.tabTitle) throw new Error(`시트의 추진현황 탭이 「${fresh.tabTitle}」로 바뀌었습니다. 다시 불러온 뒤 입력해 주세요.`)
+      // 임대를 얻기 전에 다른 사람이 저장한 내용도, 내 화면의 기준본과 비교한다.
+      // 일부만 저장하지 않고 전체를 중단한다. 최신 내용 받기는 기존 초안을 유지한다.
+      if (sheetSig(fresh) !== sheetSig(data)) {
+        setRemote(fresh)
+        throw new Error('불러온 뒤 시트에 새로운 변경 내용이 있습니다. 업로드하지 않았으며 내 작성 내용은 유지됩니다. 상단의 새 내용 받기로 변경 내용을 확인한 뒤 다시 저장해 주세요.')
+      }
       const { kept, conflicts, ...plan } = buildSheetWrites(data, fresh, drafts)
       await writeSheetCells(data.spreadsheetId!, data.sheetGid!, plan, session)
       // 변경 기록(숨김 탭): 못 남겨도 저장은 된 것
@@ -2283,7 +2289,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
       n > 0 &&
       !(await askConfirm({
         title: '같은 칸을 다른 팀원도 고쳤습니다',
-        message: `저장 안 한 내 변경 중 ${n}칸을 다른 팀원도 시트에서 바꿨습니다. 받으면 그 칸은 저장할 때 내 값으로 덮어씁니다. 먼저 내 변경을 저장하면 겹치는 칸은 저장하지 않고 알려 줍니다.`,
+        message: `저장 안 한 내 변경 중 ${n}칸을 다른 팀원도 시트에서 바꿨습니다. 받으면 내 작성 내용은 유지되며, 다음 저장 시 이 ${n}칸은 내 값으로 덮어씁니다. 최신 내용을 받은 뒤 겹치는 칸을 확인·수정하고 저장해 주세요.`,
         confirmLabel: '받기',
       }))
     )
