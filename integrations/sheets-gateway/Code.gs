@@ -73,7 +73,9 @@ function locked_(req, actor, resource) {
   }
   if (resource.id === '__create__' && body && body.spreadsheetId) props.setProperty('pace-created:'+body.spreadsheetId,JSON.stringify({sub:actor.sub,createdAt:now}));
   // 쓰기는 성공했으므로 그 사실을 먼저 보관한다. 후속 읽기 실패를 쓰기 실패로 오해하지 않는다.
-  record.state='done';record.result=encode_(body);if(record.result.length>7500){delete record.result;record.state='applied';}
+  // 구글 저장 성공은 압축 전에 먼저 기록한다. 후처리가 실패해도 재실행하지 않는다.
+  record.state='applied';props.setProperty(receiptKey,JSON.stringify(record));
+  try {record.result=encode_(body);if(record.result.length<=7500)record.state='done';else delete record.result;}catch(err){delete record.result;}
   props.setProperty(receiptKey,JSON.stringify(record));prune_(props,now);
   try { if(resource.id!=='__create__')lease.snapshot=snapshot_(resource.id,lease.watchTabs,req.accessToken); }
   catch(err){lease.uncertain=true;}
@@ -166,8 +168,8 @@ function readLease_(key){return parse_(PropertiesService.getScriptProperties().g
 function publicLease_(lease){return lease&&lease.expiresAt>Date.now()?{ownerName:lease.ownerName,ownerEmail:lease.ownerEmail,expiresAt:lease.expiresAt,uncertain:!!lease.uncertain}:null;}
 function prune_(props,now){var all=props.getProperties();Object.keys(all).forEach(function(key){if(key.indexOf('pace-receipt:')===0){var record=parse_(all[key]);if(!record||record.expiresAt<=now)props.deleteProperty(key);}});}
 function hash_(text){return Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,String(text))).replace(/=+$/,'');}
-function encode_(value){return Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(JSON.stringify(value)) ).getBytes());}
-function decode_(value){return JSON.parse(Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(value))).getDataAsString());}
+function encode_(value){return Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(JSON.stringify(value),'application/json','receipt.json') ).getBytes());}
+function decode_(value){return JSON.parse(Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(value),'application/gzip','receipt.json.gz')).getDataAsString());}
 function parse_(text){try{return text?JSON.parse(text):null;}catch(e){return null;}}
 function fail_(code,message,details){var error=new Error(message);error.paceCode=code;error.paceDetails=details;throw error;}
 function json_(value){return ContentService.createTextOutput(JSON.stringify(value)).setMimeType(ContentService.MimeType.JSON);}

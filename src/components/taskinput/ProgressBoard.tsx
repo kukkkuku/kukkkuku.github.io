@@ -3628,9 +3628,9 @@ function ErrorBox({ error, onRetryAccount }: { error: string; onRetryAccount: ()
   return (
     <div className="mt-3 rounded-card bg-danger/[0.06] px-3 py-2 text-left text-[length:calc(14px*var(--ui-fs,1))] text-danger">
       {error}
-      <button onClick={onRetryAccount} className="ml-2 font-medium underline">
+      {/계정|로그인|인증|권한/.test(error) && <button onClick={onRetryAccount} className="ml-2 font-medium underline">
         다른 계정으로 다시 시도
-      </button>
+      </button>}
     </div>
   )
 }
