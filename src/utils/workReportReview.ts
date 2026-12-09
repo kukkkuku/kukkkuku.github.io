@@ -3,7 +3,7 @@ import type { WorkReportRow } from './workReport'
 import { canonicalReportTeam } from './reportTeams'
 export type ReportCell=string|number|null
 export interface ReportExcelLine { id:string; sourceKey:string; values:ReportCell[]; supervisor?:boolean }
-export interface ReportReviewEdits { patches:Record<string,Record<number,string>>; removed:string[]; added:(ReportExcelLine&{afterId?:string})[]; order?:string[]; common?:Record<string,Record<string,string>> }
+export interface ReportReviewEdits { patches:Record<string,Record<number,string>>; removed:string[]; added:(ReportExcelLine&{afterId?:string})[]; removedBatches?:string[][]; order?:string[]; common?:Record<string,Record<string,string>> }
 export const emptyReportReview=():ReportReviewEdits=>({patches:{},removed:[],added:[]})
 export const REPORT_HEADERS=['NO','구분','본부/공통','LV1 (업무분장)','LV2 (세부업무)','LV3 (업무명)','과제/일반','과제명','난이도','중요도','신규/개선','본부','실','팀','이름','직급','직책','수행/점검','경력','희망','지시','교육','단위업무시간','반복주기','연간소요시간','성과지표','단위','년목표','착수 계획','중간 계획','완료 계획','착수 실적','중간 실적','완료 실적']
 const dateCols=[28,29,30,31,32,33]

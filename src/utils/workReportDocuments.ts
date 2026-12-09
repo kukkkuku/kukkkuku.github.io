@@ -43,3 +43,15 @@ export async function readReportDocumentTemplate(id:string):Promise<ReportTempla
   const saved=await templateStore<{name:string;bytes:ArrayBuffer}|undefined>('readonly',store=>store.get(templateKey(id)))
   return saved?readReportTemplate(saved.bytes,saved.name):null
 }
+
+// 계획 원본과 참조를 공유하지 않는 별도 실적 작성본. 실적 날짜는 새로 입력한다.
+export function actualDocumentFromPlan(plan:ReportDocument):ReportDocument{
+  const actual:ReportDocument=JSON.parse(JSON.stringify(plan))
+  actual.id=reportDocumentId(plan.year,'actual');actual.kind='actual';actual.updatedAt=new Date().toISOString()
+  actual.storageBase=`work-report-document:v1:${accountScope()}:actual`
+  for(const row of actual.sourceRows){row.actualStart='';row.actualMid='';row.actualEnd=''}
+  for(const edit of Object.values(actual.edits)){edit.actualStart='';edit.actualMid='';edit.actualEnd=''}
+  for(const patch of Object.values(actual.review.patches))for(const col of [31,32,33])patch[col]=''
+  for(const line of actual.review.added)for(const col of [31,32,33])line.values[col]=null
+  return actual
+}

@@ -10,7 +10,7 @@ import { DEFAULT_FIELD_LABELS } from '../../utils/progressLocal'
 export type Carry = 'open' | 'all' | 'structure'
 export interface NewYearOptions {
   year: number
-  mode: 'blank' | 'inherit'
+  mode: 'blank' | 'inherit' | 'plan'
   carry: Carry
   l1: string
   target: 'sheet' | 'file' | 'local'
@@ -24,6 +24,8 @@ export default function NewYearDialog({
   onClose,
   sheetName,
   canCreateFile,
+  onImportOW,
+  plans = [],
 }: {
   defaultYear: number
   taken: string[] // 이미 있는 탭 이름(「YYYY 추진현황」)
@@ -31,15 +33,19 @@ export default function NewYearDialog({
   onCreate: (o: NewYearOptions) => void
   onClose: () => void
   sheetName?: string // 있으면(관리자 · 시트 연결됨) 저장 위치로 연결된 시트의 탭을 고를 수 있다
+  onImportOW?:(year:number)=>void
+  plans?: { year: number; count: number }[]
   canCreateFile?: boolean // 관리자: 새 구글시트 파일을 만들 수 있다
 }) {
   const [year, setYear] = useState(defaultYear)
-  const [mode, setMode] = useState<'blank' | 'inherit'>(inheritFrom ? 'inherit' : 'blank')
+  const [mode, setMode] = useState<NewYearOptions['mode']>(plans.some(plan => plan.year === defaultYear) ? 'plan' : inheritFrom ? 'inherit' : 'blank')
   const [carry, setCarry] = useState<Carry>('open')
   const [l1, setL1] = useState('')
   const [target, setTarget] = useState<'sheet' | 'file' | 'local'>(sheetName ? 'sheet' : canCreateFile ? 'file' : 'local')
   // 시트는 이름(L3)이 있는 줄만 과제로 읽으니, 과제 없이 시작(빈 표 · 구분만)은 이 브라우저에 먼저 만든다
-  const sheetBlocked = mode === 'blank' || carry === 'structure'
+  const sheetBlocked = mode === 'blank' || (mode === 'inherit' && carry === 'structure')
+  const plan = plans.find(plan => plan.year === year)
+  const missingPlan = mode === 'plan' && !plan?.count
   const canSheet = !!sheetName || !!canCreateFile
   const to: 'sheet' | 'file' | 'local' = canSheet && !sheetBlocked && !(target === 'sheet' && !sheetName) && !(target === 'file' && !canCreateFile) ? target : 'local'
   const title = `${year} 추진현황`
@@ -50,11 +56,12 @@ export default function NewYearDialog({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4" onMouseDown={onClose}>
       <form
-        className="w-[min(520px,calc(100vw-2rem))] rounded-[14px] bg-white p-6 shadow-dialog"
+        role="dialog" aria-modal="true" aria-label="새 연도 만들기"
+        className="max-h-[94dvh] w-[min(520px,calc(100vw-2rem))] overflow-y-auto rounded-[14px] bg-white p-6 shadow-dialog"
         onMouseDown={(e) => e.stopPropagation()}
         onSubmit={(e) => {
           e.preventDefault()
-          if (clash) return
+          if (clash || missingPlan) return
           onCreate({ year, mode, carry, l1: l1.trim() || '새 그룹', target: to })
         }}
       >
@@ -84,6 +91,15 @@ export default function NewYearDialog({
 
         <p className="mb-2 mt-5 text-[length:calc(14px*var(--ui-fs,1))] font-semibold text-label">시작 방법</p>
         <div className="space-y-2">
+          <button type="button" onClick={() => setMode('plan')} className={opt(mode === 'plan')}>
+            <span className={radio(mode === 'plan')} />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-label">업무실적·계획의 계획 데이터 가져오기</span>
+              <span className="block text-xs leading-relaxed text-label-2">저장한 {year}년 업무계획의 과제·담당자·계획 일정을 가져옵니다. 추진현황 양식은 유지합니다.</span>
+              {mode === 'plan' && <span className={`mt-1 block text-xs ${missingPlan ? 'text-danger' : 'text-accent'}`}>{plan?.count ? `${year}년 업무계획 · ${plan.count}개 업무` : `${year}년 업무계획을 먼저 작성하고 저장해 주세요.`}</span>}
+            </span>
+          </button>
+          {onImportOW&&<button type="button" onClick={()=>onImportOW(year)} className={opt(false)}><span className={radio(false)}/><span><strong className="block text-sm">OW 업무계획·실적 엑셀에서 만들기</strong><span className="text-xs text-label-2">데이터만 읽어 기존 추진현황 형식으로 새로 만듭니다.</span></span></button>}
           {inheritFrom && (
             <button type="button" onClick={() => setMode('inherit')} className={opt(mode === 'inherit')}>
               <span className={radio(mode === 'inherit')} />
@@ -177,7 +193,7 @@ export default function NewYearDialog({
           <Button type="button" variant="secondary" onClick={onClose}>
             취소
           </Button>
-          <Button type="submit" variant="primary" disabled={clash}>
+          <Button type="submit" variant="primary" disabled={clash || missingPlan}>
             {to === 'sheet' ? '시트에 탭 만들기' : to === 'file' ? '새 시트 만들기' : '만들기'}
           </Button>
         </div>
