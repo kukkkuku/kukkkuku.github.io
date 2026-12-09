@@ -3,7 +3,7 @@
  * Script Properties 설정은 README를 참고하세요. */
 // 배포용 파일에는 현재 앱 설정을 채워 제공합니다. 저장소 기본값은 빈 상태(거부)입니다.
 var PACE_SETUP = {clientId:'',accessSheetId:'',sheetIds:[],emails:[]};
-var PACE_VERSION = 'pace-sheets-gateway-v3';
+var PACE_VERSION = 'pace-sheets-gateway-v4';
 var PACE_LEASE_MS = 120000;
 var PACE_RECEIPT_MS = 21600000;
 
@@ -37,6 +37,7 @@ function locked_(req, actor, resource) {
     var secret = Utilities.getUuid()+Utilities.getUuid();
     lease = {id:Utilities.getUuid(), secretHash:hash_(secret), sub:actor.sub, ownerName:actor.name, ownerEmail:actor.email, expiresAt:now+PACE_LEASE_MS, watchTabs:watch};
     if (resource.id !== '__create__') lease.snapshot = snapshot_(resource.id, watch, req.accessToken);
+    lease.expiresAt=Date.now()+PACE_LEASE_MS;
     props.setProperty(key,JSON.stringify(lease));
     return {id:lease.id, secret:secret, expiresAt:lease.expiresAt, ownerName:actor.name};
   }
@@ -140,16 +141,29 @@ function resource_(id,actor,token){
   return {id:id,key:'pace-lease:'+hash_('sheet:'+id)};
 }
 function snapshot_(id,tabs,token){
-  var meta=googleJson_('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(id)+'?fields=sheets.properties(sheetId,title)',token);
+  var base='https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(id);
+  var meta=googleJson_(base+'?fields=sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)),merges)',token);
   var names=(meta.sheets||[]).map(function(s){return s.properties.title;}).sort(),parts=[names];
   tabs.forEach(function(tab){
     if(names.indexOf(tab)<0){parts.push([tab,null]);return;}
     var range="'"+tab.replace(/'/g,"''")+"'";
-    var query='?includeGridData=true&ranges='+encodeURIComponent(range)+'&fields=sheets(properties(sheetId,title),merges,data(startRow,startColumn,rowData(values(userEnteredValue,userEnteredFormat,note))))';
-    parts.push([tab,googleJson_('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(id)+query,token)]);
+    var sheet=meta.sheets.filter(function(s){return s.properties.title===tab;})[0];
+    var values=googleJson_(base+'/values/'+encodeURIComponent(range)+'?valueRenderOption=FORMULA',token).values||[];
+    var rows=values.length,cols=values.reduce(function(n,row){return Math.max(n,row.length);},0);
+    parts.push([tab,sheet.properties,sheet.merges||[],rows,cols]);
+    for(var row=0;row<rows;row+=100){
+      for(var col=0;col<cols;col+=50){
+        var endRow=Math.min(rows,row+100),endCol=Math.min(cols,col+50);
+        var block=range+'!'+columnName_(col+1)+(row+1)+':'+columnName_(endCol)+endRow;
+        var query='?includeGridData=true&ranges='+encodeURIComponent(block)+'&fields=sheets(data(startRow,startColumn,rowData(values(userEnteredValue,userEnteredFormat,note))))';
+        var page=googleJson_(base+query,token);
+        parts.push([row,col,hash_(JSON.stringify(canonical_(page)))]);
+      }
+    }
   });
   return hash_(JSON.stringify(canonical_(parts)));
 }
+function columnName_(n){var result='';while(n>0){n--;result=String.fromCharCode(65+n%26)+result;n=Math.floor(n/26);}return result;}
 function validatePath_(req,id){
   if(req.method!=='POST'||typeof req.body!=='string'||req.body.length>10000000||typeof req.path!=='string')fail_('BAD_REQUEST','잘못된 시트 저장 요청입니다.');
   if(id==='__create__'){if(req.path!=='/v4/spreadsheets')fail_('BAD_REQUEST','잘못된 파일 생성 요청입니다.');}
