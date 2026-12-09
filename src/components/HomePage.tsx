@@ -1,3 +1,6 @@
+import Select from './ui/Select'
+import { homeProgressProjects, openHomeProgress, progressProjectKey } from '../utils/homeProgress'
+import { readAppYear } from '../utils/appYear'
 // 앱 대문(홈). 로그인하면 먼저 여기서 어디로 갈지 고른다.
 //   과제 입력(연구소 공용): 지금 연도 · 연결된 시트 · 저장 안 한 고침
 //   성과관리(팀장만): 최근 프로젝트로 바로 들어가기 · 프로젝트 목록
@@ -16,8 +19,8 @@ import { parseSheetUrl } from '../utils/sheetSources'
 
 const yearName = (t: string) => t.replace(/추진현황/, '실적관리')
 
-function taskSummary() {
-  const { data, drafts } = loadProgress()
+function taskSummary(project = loadProgress()) {
+  const { data, drafts } = project
   const shelf = loadShelf()
   const link = sharedSheetFor(getConnectedEmail())?.url ?? TASK_INPUT_SHEET_URL
   const id = parseSheetUrl(link)?.spreadsheetId
@@ -30,14 +33,14 @@ function taskSummary() {
     (drafts.newCols?.length ?? 0) +
     (drafts.delCols?.length ?? 0) +
     Object.keys(drafts.l2Renames ?? {}).length
-  const localYears = Object.keys(shelf).filter((k) => k.startsWith('local:')).length + (data?.local ? 1 : 0)
+  const localYears = new Set([...Object.keys(shelf).filter(key => key.startsWith('local:')), ...(data?.local ? [`local:${data.tabTitle}`] : [])]).size
   return {
     year: data ? yearName(data.tabTitle) : null,
     where: data ? (data.local ? '이 브라우저' : (data.fileTitle ?? '구글시트')) : null,
     tasks: data ? data.rows.length : 0,
     pending,
     localYears,
-    readOnly: isProtectedSheet(id),
+    readOnly: !data?.local && isProtectedSheet(data?.spreadsheetId ?? id),
   }
 }
 
@@ -45,7 +48,19 @@ export default function HomePage() {
   const { setMode, setTaskMenu } = useAppMode()
   const { workspaces, selectWorkspace, exitToLanding } = useWorkspaces()
   const { canPerf, canManage } = useGoogleAccount()
-  const t = useMemo(taskSummary, [])
+  const [projects] = useState(homeProgressProjects)
+  const [selectedProject, setSelectedProject] = useState(() => {
+    const current = loadProgress()
+    return projects.find(([, item]) => item.data.year === readAppYear())?.[0]
+      ?? (current.data ? progressProjectKey({data: current.data, drafts: current.drafts}) : projects[0]?.[0] ?? '')
+  })
+  const selected = projects.find(([key]) => key === selectedProject)?.[1]
+  const t = taskSummary(selected)
+  function openTasks() {
+    if (selectedProject) openHomeProgress(selectedProject)
+    setTaskMenu('progress')
+    setMode('tasks')
+  }
   const [manual, setManual] = useState<ManualArea | null>(null)
   // 카드 오른쪽 위: 그 영역 매뉴얼(준비할 데이터부터)
   const manualBtn = (area: ManualArea) => (
@@ -75,14 +90,8 @@ export default function HomePage() {
           <div className="relative flex">
             {manualBtn('tasks')}
             {/* 「이어서 입력하기」 = 입력 화면(추진현황)으로 -- 마지막에 진척률을 봤어도 */}
-            <button
-              onClick={() => {
-                setTaskMenu('progress')
-                setMode('tasks')
-              }}
-              className={`${card} w-full`}
-            >
-              <span className="flex items-center gap-2.5">
+            <div className={`${card} w-full`}>
+              <button type="button" onClick={openTasks} className="flex items-center gap-2.5 text-left">
                 <span className="flex h-10 w-10 items-center justify-center rounded-[11px] bg-accent-soft text-accent">
                   <ClipboardList size={21} strokeWidth={1.9} />
                 </span>
@@ -90,14 +99,17 @@ export default function HomePage() {
                   <span className="block text-[length:calc(17px*var(--ui-fs,1))] font-bold text-label">과제 입력</span>
                   <span className="block text-[length:calc(13.5px*var(--ui-fs,1))] text-label-2">추진현황 · 진척률 · 연구소 공용</span>
                 </span>
-              </span>
+              </button>
               {/* 지금 입력하는 연도 · 과제 수 / 그 연도가 있는 곳(구글시트 파일 · 이 브라우저) -- 항목 이름 없이 두 줄로 */}
               <div className="mt-5 space-y-1 text-[length:calc(14px*var(--ui-fs,1))]">
                 {t.year ? (
                   <>
-                    <p className="font-semibold text-label">
-                      {t.year} <span className="font-normal text-label-2">· 과제 {t.tasks}건</span>
-                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Select aria-label="추진현황 연도 선택" value={selectedProject} onChange={event => setSelectedProject(event.target.value)} className="h-8 max-w-full px-2.5 text-sm font-semibold">
+                        {projects.map(([key, item]) => <option key={key} value={key}>{yearName(item.data.tabTitle)}{item.data.local ? ' · 이 브라우저' : ' · 시트'}</option>)}
+                      </Select>
+                      <span className="text-label-2">과제 {t.tasks}건</span>
+                    </div>
                     <p className="flex items-center gap-1.5 text-label-2">
                       <FileSpreadsheet size={14} strokeWidth={1.8} className="shrink-0 text-emerald-700" />
                       <span className="truncate">{t.where}</span>
@@ -110,11 +122,11 @@ export default function HomePage() {
                 {t.pending > 0 && <p className="font-medium text-orange-600">저장 안 한 변경 {t.pending}건</p>}
                 {t.localYears > 0 && <p className="text-label-3">이 브라우저에서 만든 연도 {t.localYears}개</p>}
               </div>
-              <span className="mt-auto flex items-center gap-1 pt-5 text-[length:calc(14px*var(--ui-fs,1))] font-semibold text-accent">
+              <button type="button" onClick={openTasks} className="mt-auto flex w-fit items-center gap-1 pt-5 text-[length:calc(14px*var(--ui-fs,1))] font-semibold text-accent">
                 {t.year ? '이어서 입력하기' : '시작하기'}
                 <ArrowRight size={14} className="transition-transform group-hover:translate-x-0.5" />
-              </span>
-            </button>
+              </button>
+            </div>
             {canManage && (
               <button
                 onClick={() => {
