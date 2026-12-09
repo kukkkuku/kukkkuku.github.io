@@ -1,5 +1,8 @@
-// Apps Script 공통 저장 창구. URL 연결 전에는 기존 저장을 유지하고, 연결 후 실패 시 직접 저장으로 우회하지 않는다.
-export const SHEETS_GATEWAY_URL = (import.meta.env.VITE_SHEETS_GATEWAY_URL ?? '').trim()
+// 공통 배포 주소는 비밀키가 아니다. 사용자 토큰과 명단/시트 권한을 서버에서 검증한다.
+const DEPLOYED_GATEWAY_URL = 'https://script.google.com/macros/s/AKfycbxcx1BM6MG7-KwB_gjYgwfgbzOVsUVSDH7ImhrxXGR_bhupc56A0LmEfDMVBC1G9t8E/exec'
+const gatewayOverride = import.meta.env.VITE_SHEETS_GATEWAY_URL?.trim()
+// 비상 복구용 off는 관리자 빌드 설정에서만 허용한다. 연결 실패 시 직접 저장으로 자동 우회하지 않는다.
+export const SHEETS_GATEWAY_URL = gatewayOverride === 'off' ? '' : gatewayOverride || DEPLOYED_GATEWAY_URL
 export const gatewayConfigured = () => !!SHEETS_GATEWAY_URL
 export interface WriteOwner {ownerName:string;ownerEmail?:string;expiresAt:number;uncertain?:boolean}
 export interface SheetWriteLease {resourceId:string;id:string;secret:string;expiresAt:number}

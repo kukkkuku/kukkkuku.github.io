@@ -207,6 +207,11 @@ export async function withSheetWriteSession<T>(spreadsheetId:string,operation:(l
   const token=await getSheetsToken(true)
   return withGatewayLease(token,spreadsheetId,operation,watchTabs)
 }
+// 관리자의 명시적 연결 확인: 허용 사용자·시트 접근을 검사하며 데이터는 쓰지 않는다.
+export async function verifySheetsGateway(spreadsheetId:string){
+  if(!gatewayConfigured())throw new Error('공통 저장 창구가 연결되지 않았습니다.')
+  return gatewayStatus(await getSheetsToken(true),spreadsheetId)
+}
 export async function getSheetWriteOwner(spreadsheetId:string){
   if(!gatewayConfigured()||!hasSheetsTokenNow())return null
   const token=peekLoginToken(SHEETS_WRITE_SCOPE)??(sheetsWriteToken&&sheetsWriteToken.expiresAt-60000>Date.now()?sheetsWriteToken.token:null)

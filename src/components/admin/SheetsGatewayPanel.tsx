@@ -1,10 +1,11 @@
+import { verifySheetsGateway } from '../../utils/sheetSources'
 import { useState } from 'react'
 import { Copy, LockKeyhole, PlugZap } from 'lucide-react'
 import Button from '../Button'
 import { SHEETS_GATEWAY_URL, gatewayConfigured, validGatewayUrl } from '../../utils/sheetsGateway'
 import { toast } from '../ui/Toast'
 
-export default function SheetsGatewayPanel(){
+export default function SheetsGatewayPanel({spreadsheetId}:{spreadsheetId?:string}){
   const [busy,setBusy]=useState(false),[result,setResult]=useState('')
   const client=import.meta.env.VITE_GOOGLE_CLIENT_ID??''
   async function check(){
@@ -14,7 +15,8 @@ export default function SheetsGatewayPanel(){
       const response=await fetch(SHEETS_GATEWAY_URL,{credentials:'omit',signal:AbortSignal.timeout(20000)})
       const data=await response.json()
       if(!response.ok||data.version!=='pace-sheets-gateway-v1'||!data.configured)throw new Error('저장 프로그램의 배포·앱 ID 설정을 확인해 주세요.')
-      setResult('저장 프로그램 응답을 확인했습니다. 사용자·시트 권한은 실제 저장 때 확인합니다.')
+      if(spreadsheetId){await verifySheetsGateway(spreadsheetId);setResult('공통 저장 창구·사용자 인증·시트 접근을 확인했습니다.')}
+      else setResult('저장 프로그램 응답을 확인했습니다. 시트를 연결하면 사용자·시트 접근도 확인합니다.')
     }catch(e){setResult(e instanceof Error?e.message:'저장 창구 연결을 확인하지 못했습니다.')}
     finally{setBusy(false)}
   }
