@@ -36,6 +36,7 @@ function migrateTask(raw: Record<string, unknown>): Task | null {
     workload: raw.workload as Task['workload'],
     objective: typeof raw.objective === 'string' ? raw.objective : '',
     achievement: typeof raw.achievement === 'string' ? raw.achievement : '',
+    contributionLeaderId: typeof raw.contributionLeaderId === 'string' ? raw.contributionLeaderId : undefined,
     workItemIds: Array.isArray(raw.workItemIds) ? (raw.workItemIds as unknown[]).filter((x): x is string => typeof x === 'string') : undefined,
     peerMethod: raw.peerMethod === 'rank' || raw.peerMethod === 'contribution' ? raw.peerMethod : undefined,
   }

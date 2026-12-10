@@ -459,6 +459,10 @@ export default function WorkStage({ onOpenSheetImport }: WorkStageProps) {
 
   // 평가과제 묶음은 첫 행 자리에 모아 보여 주고, 묶음마다 머리 행을 붙인다(접을 수 있음).
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  const allBundlesFolded = bundleNames.length > 0 && bundleNames.every(n => collapsed.has(n))
+  function toggleAllBundles() {
+    setCollapsed(cur => { const next = new Set(cur); for (const name of bundleNames) { if (allBundlesFolded) next.delete(name); else next.add(name) } return next })
+  }
   const { viewRows, headerAt, numbers, ranges } = useMemo(() => {
     const gathered: WorkItem[] = []
     const done = new Set<string>()
@@ -1201,6 +1205,7 @@ export default function WorkStage({ onOpenSheetImport }: WorkStageProps) {
               </Button>
             )}
             <div className="ml-auto flex items-center gap-1">
+              {bundleNames.length > 0 && <button type="button" onClick={toggleAllBundles} title={allBundlesFolded ? '모두 펴기' : '모두 접기'} aria-label={allBundlesFolded ? '모두 펴기' : '모두 접기'} className="flex h-8 w-8 items-center justify-center rounded-control border border-separator text-label-2 hover:bg-black/[0.05]">{allBundlesFolded ? <ListChevronsUpDown {...ic}/> : <ListChevronsDownUp {...ic}/>}</button>}
               <button
                 onClick={undo}
                 disabled={undoStack.current.length === 0}
@@ -1252,22 +1257,6 @@ export default function WorkStage({ onOpenSheetImport }: WorkStageProps) {
           </div>
 
           <DataGrid
-            headerExtra={(colId) => {
-              // 묶음 모두 접기 · 펴기: L3 과제명 머리 칸에. 묶음이 없으면(접을 게 없으면) 안 보인다
-              if (colId !== COL_NAME || bundleNames.length === 0) return null
-              const allFolded = bundleNames.every((n) => collapsed.has(n))
-              const label = allFolded ? '묶음 모두 펴기' : '묶음 모두 접기'
-              return (
-                <button
-                  onClick={() => setCollapsed(allFolded ? new Set() : new Set(bundleNames))}
-                  title={label}
-                  aria-label={label}
-                  className="flex h-6 w-6 items-center justify-center rounded text-label-2 hover:bg-black/[0.06] hover:text-label"
-                >
-                  {allFolded ? <ListChevronsUpDown {...ic} /> : <ListChevronsDownUp {...ic} />}
-                </button>
-              )
-            }}
                         rowActions={(ids) => {
               const free = board.items.filter((i) => ids.includes(i.id))
               const merging = new Set(free.filter((i) => targetIds.has(i.id)).map(unitKeyOf)).size

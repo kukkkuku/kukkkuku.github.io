@@ -8,6 +8,7 @@ const DIST_GRADES = ['S', 'A', 'B', 'C', 'D'] as const
 const START_DISTRIBUTION: GradeDistribution = DEFAULT_GRADE_DISTRIBUTION
 import { blendByWeight } from '../utils/calculations'
 import IconButton from './IconButton'
+import LeaderContributionControl from './LeaderContributionControl'
 import { ChartNoAxesColumnIncreasing, ChevronLeft, File, Percent, SlidersHorizontal, Star, User, Users, X, type LucideIcon } from 'lucide-react'
 import { ic, icLg } from './ui/icon'
 
@@ -313,7 +314,7 @@ export default function CriteriaPanel({ size, onSize, headerHeight, sheet = fals
             <p className="ds-group-head">팀원 평가 기준</p>
             <div className="space-y-1.5">
               {MEMBER_ITEMS.map(({ key, label, desc }) => (
-                <CriteriaItem key={key} itemKey={key} label={label} desc={desc} />
+                <div key={key} className="space-y-1.5"><CriteriaItem itemKey={key} label={label} desc={desc} />{key === 'contributionWeight' && <LeaderContributionControl />}</div>
               ))}
             </div>
           </div>
@@ -380,12 +381,11 @@ export default function CriteriaPanel({ size, onSize, headerHeight, sheet = fals
               <p className="mb-2 text-[length:calc(14px*var(--ui-fs,1))] font-semibold text-label-2">팀원 평가 기준</p>
               <div className="space-y-2">
                 {MEMBER_ITEMS.map(({ key, label, desc }) => (
-                  <CriteriaItem key={key} itemKey={key} label={label} desc={desc} />
+                  <div key={key} className="space-y-1.5"><CriteriaItem itemKey={key} label={label} desc={desc} />{key === 'contributionWeight' && <LeaderContributionControl />}</div>
                 ))}
               </div>
             </div>
-
-            <GradeDistributionSection />
+          <GradeDistributionSection />
           </div>
         </div>
       )}

@@ -1,10 +1,12 @@
 // 과제 입력 -- 팀원도 쓰는 화면. 추진현황(일정표) / 진척률 두 메뉴는 왼쪽 사이드바(위 메뉴 모양이면 머리 줄)에 있다.
+import { useGoogleAccount } from '../../hooks/useGoogleAccount'
 import { useAppMode } from '../../state/AppMode'
 import AppShell, { PageHeader } from '../shell/AppShell'
 import ProgressBoard, { PROGRESS_ACTIONS_SLOT, PROGRESS_MENU_SLOT } from './ProgressBoard'
 
 export default function TaskInputApp() {
   const { taskMenu } = useAppMode()
+  const { canPerf } = useGoogleAccount()
   return (
     <AppShell
       header={
@@ -20,7 +22,7 @@ export default function TaskInputApp() {
     >
       <main className="w-full min-w-0 flex-1 px-6 pb-8 pt-5 lg:px-8">
         {/* 추진현황 · 진척률은 같은 연도 · 같은 고친 내용을 쓴다(연도 고르기도 같이) */}
-        <ProgressBoard view={taskMenu} />
+        {taskMenu === 'report' && !canPerf ? <p role="alert" className="p-4 text-sm text-label-2">업무실적·계획은 팀장만 작성할 수 있습니다.</p> : <ProgressBoard view={taskMenu} />}
       </main>
     </AppShell>
   )

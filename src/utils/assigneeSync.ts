@@ -14,10 +14,11 @@ export function evenShares(count: number): number[] {
 }
 
 // 평가과제에 묶인 L3들의 담당자(활성 팀원만, 처음 나온 순서)
-export function assigneesOf(task: Pick<Task, 'workItemIds'>, items: WorkItem[], activeIds: Set<string>): string[] {
+export function assigneesOf(task: Pick<Task, 'workItemIds' | 'contributionLeaderId'>, items: WorkItem[], activeIds: Set<string>): string[] {
   const byId = new Map(items.map((i) => [i.id, i]))
   const out: string[] = []
   for (const id of task.workItemIds ?? []) for (const a of byId.get(id)?.assigneeIds ?? []) if (activeIds.has(a) && !out.includes(a)) out.push(a)
+  if (task.contributionLeaderId && activeIds.has(task.contributionLeaderId) && !out.includes(task.contributionLeaderId)) out.push(task.contributionLeaderId)
   return out
 }
 
@@ -41,6 +42,8 @@ function isEvenSplit(taskId: string, ids: string[], contributions: Contribution[
 function syncTask(task: Task, want: string[], contributions: Contribution[], activeIds: Set<string>): Contribution[] {
   const have = participantsOf(task.id, contributions)
   if (!want.length || sameSet(have, want)) return contributions
+  // 팀장 일괄 적용 후 직접 정한 0%도 유지한다(100%를 팀장에게 준 경우 포함).
+  if (task.contributionLeaderId && contributions.some(c => c.taskId === task.id && c.isAutoDistributed === false) && have.every(id => want.includes(id))) return contributions
   const untouched = have.length === 0 || isEvenSplit(task.id, have, contributions)
   const shares = evenShares(want.length)
   const next = new Map<string, number>()

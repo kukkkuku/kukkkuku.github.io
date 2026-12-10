@@ -21,6 +21,7 @@ export interface Task {
   achievement: string
   // 과제관리 L3와의 연결. 1개 = L3 하나를 그대로 평가, 2개 이상 = 여러 L3를
   // 묶은 평가 과제. 없거나 빈 배열 = 과제관리와 연결 없이 만든 과제.
+  contributionLeaderId?: string // 팀장 일괄 배분으로 추가한 참여자
   workItemIds?: string[]
   // 과제별 피어리뷰를 무엇으로 받을지. 없으면 'contribution'(기여도, 합계 100%).
   peerMethod?: TaskPeerMethod

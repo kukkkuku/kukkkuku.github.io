@@ -393,7 +393,7 @@ export default function Sidebar({ perf, collapsed, width, animate = true }: { pe
 
         {label('과제 입력')}
         <div className="space-y-0.5">
-          {TASK_ITEMS.map(({ key, label: l, Icon }) =>
+          {TASK_ITEMS.filter(item => item.key !== 'report' || canPerf).map(({ key, label: l, Icon }) =>
             item(key, l, Icon, inTasks && taskMenu === key, () => {
               setTaskMenu(key)
               if (mode !== 'tasks') setMode('tasks')
@@ -505,7 +505,7 @@ export function TopNav({
 
   let menu: ReactNode
   if (inTasks)
-    menu = TASK_ITEMS.map(({ key, label, Icon }) =>
+    menu = TASK_ITEMS.filter(item => item.key !== 'report' || canPerf).map(({ key, label, Icon }) =>
       pill(key, label, Icon, taskMenu === key, () => {
         setTaskMenu(key)
         if (mode !== 'tasks') setMode('tasks')

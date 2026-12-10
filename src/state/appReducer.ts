@@ -20,10 +20,12 @@ import type {
 } from '../types'
 import { createEmptyBoard, detachMember, rematchAssignees } from '../utils/workBoard'
 import { assigneesOf, syncContributionsToAssignees } from '../utils/assigneeSync'
+import { applyLeaderContribution } from '../utils/leaderContribution'
 import { reconcileEvalTasks } from '../utils/evalReconcile'
 
 export type AppAction =
   | { type: 'LOAD_STATE'; payload: AppState }
+  | { type: 'APPLY_LEADER_CONTRIBUTION'; payload: { memberId: string; percent: number } }
   // 과제관리(L2/L3) 보드는 통째로 교체한다 -- 되돌리기가 스냅샷 방식이라서(utils/workBoard.ts).
   | { type: 'SET_WORK_BOARD'; payload: WorkBoard }
   | { type: 'SYNC_CONTRIBUTIONS_TO_ASSIGNEES'; payload?: { taskIds?: string[] } }
@@ -209,6 +211,8 @@ function withEvalSync(s: AppState): AppState {
 
 export function appReducer(state: AppState, action: AppAction): AppState {
   switch (action.type) {
+    case 'APPLY_LEADER_CONTRIBUTION':
+      return applyLeaderContribution(state, action.payload.memberId, action.payload.percent)
     case 'LOAD_STATE':
       // 예전에 내보낸 평가과제도 여기서 한 번 L3 · 묶음에 맞춘다(같은 묶음을 따로 내보낸 과제는 합쳐짐)
       // 옛 데이터 · 가져온 파일에 빠진 목록(순위 리뷰 등)은 빈 목록으로 채워 화면이 멈추지 않게 한다
