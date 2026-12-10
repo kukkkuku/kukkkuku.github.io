@@ -26,7 +26,7 @@ import Select from './ui/Select'
 import { ic, icLg, icSm } from './ui/icon'
 import { isPendingEmail, parseHandoverTasks, readHandovers, updateUsers, writeHandover, type AccessUser, type Handover } from '../utils/accessSheet'
 import { useAccessData } from '../hooks/useAccessData'
-import { addRosterSkip, movedMembersOf, movedSig, normalizeGmail, readRosterSkip, rosterChanges, rosterMissing, rosterUserOf, syncRosterEmails, unmatchedSig } from '../utils/teamRoster'
+import { addRosterSkip, movedMembersOf, movedSig, normalizeGmail, readRosterSkip, rosterChanges, rosterMissing, rosterUserOf, seedRosterDetails, syncRosterEmails, unmatchedSig } from '../utils/teamRoster'
 import TeamInviteDialog from './TeamInviteDialog'
 import { hasSheetsTokenNow } from '../utils/sheetSources'
 import { getConnectedEmail } from '../utils/googleDrive'
@@ -112,7 +112,7 @@ export default function TeamManagement() {
   // 명단 → 이 표: 우리 팀 명단에 있는데 이 평가에 없는 사람을 넣는다(이 평가에서 지운 사람은 빼고)
   useEffect(() => {
     if (!access || !me || !wsId) return
-    const synced = syncRosterEmails(access, state.members, teamName, me)
+    const synced = seedRosterDetails(access, syncRosterEmails(access, state.members, teamName, me), teamName, me)
     const seen = new Set<string>()
     const miss = rosterMissing(access, synced, teamName, me, readRosterSkip(wsId)).filter((u) => {
       const k = u.name.trim() || u.email
@@ -121,7 +121,7 @@ export default function TeamManagement() {
       return true
     })
     if (!miss.length && synced === state.members) return
-    const added = miss.map((u) => ({ ...blankMember(u.name.trim() || u.email.split('@')[0]), email: isPendingEmail(u.email) ? undefined : u.email }))
+    const added = seedRosterDetails(access, miss.map((u) => ({ ...blankMember(u.name.trim() || u.email.split('@')[0]), email: isPendingEmail(u.email) ? undefined : u.email })), teamName, me)
     dispatch({ type: 'IMPORT_MEMBERS', payload: [...synced, ...added] })
     if (added.length) toast(`팀원 명단에 있는 ${added.map((m) => m.name).join(', ')}님을 이 평가에 넣었습니다. 평가하지 않을 사람은 행을 지우면 됩니다.`)
     // eslint-disable-next-line react-hooks/exhaustive-deps

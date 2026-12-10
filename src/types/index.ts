@@ -55,6 +55,7 @@ export interface TeamMember {
   // 과제관리(구글시트) 연동용. email은 나중에 팀원 권한(본인 L3만 편집)을
   // 가리는 데 쓰고, team은 시트의 '담당팀' 값이다. 둘 다 선택 입력.
   email?: string
+  rosterDefaultsApplied?: boolean // 권한시트 기본값 적용 후 개별 수정 보존
   team?: string
   // 팀원 표에 사용자가 추가한 열의 값(열 id → 값)
   extra?: Record<string, string>

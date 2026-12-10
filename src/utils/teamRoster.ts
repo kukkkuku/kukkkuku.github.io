@@ -23,7 +23,7 @@ export function normalizeGmail(v: string): string {
 export function syncRosterEmails(access: AccessData, members: TeamMember[], teamName: string, me: string): TeamMember[] {
   let changed = false
   const next = members.map((m) => {
-    if (mail(m.email) && !isPendingEmail(mail(m.email))) return m
+    if (m.rosterDefaultsApplied || (mail(m.email) && !isPendingEmail(mail(m.email)))) return m
     const name = norm(m.name)
     const team = norm(m.team) || norm(teamName)
     if (!name || !team) return m
@@ -40,12 +40,31 @@ export function syncRosterEmails(access: AccessData, members: TeamMember[], team
   return changed ? next : members
 }
 
+// 권한시트의 이름·메일·팀·팀장/팀원 구분을 최초 기본값으로 채운다.
+// 적용 후에는 빈 값으로 고치는 경우도 포함해 평가별 수정을 유지한다.
+export function seedRosterDetails(access: AccessData, members: TeamMember[], teamName: string, me: string): TeamMember[] {
+  let changed = false
+  const next = members.map((m) => {
+    if (m.rosterDefaultsApplied) return m
+    const email = mail(m.email)
+    const candidates = teamRosterOf(access, teamName, me).filter((u) =>
+      email && !isPendingEmail(email) ? mail(u.email) === email : norm(u.name) === norm(m.name),
+    )
+    if (candidates.length !== 1) return m
+    const u = candidates[0]
+    changed = true
+    return { ...m, name: norm(m.name) || u.name, email: email && !isPendingEmail(email) ? m.email : isPendingEmail(u.email) ? undefined : u.email,
+      team: norm(m.team) || u.team, role: norm(m.role) || (u.role === 'leader' ? '팀장' : '팀원'), rosterDefaultsApplied: true }
+  })
+  return changed ? next : members
+}
+
 // 우리 팀 명단: 팀 칸이 이 평가의 팀 이름이거나, 팀이 비었으면 내가 추가한 팀원.
 // (예전엔 권한 시트의 「내 팀」도 우리 팀으로 쳤다 -- 관리자가 팀 이름을 바꾸거나 팀장을 옮기면 두 팀 팀원이 섞여
 //  평가에 자동으로 들어갔다. 이름이 다르면 평가 목록 위 「팀 이름 맞추기」 안내로 맞춘다)
 export function teamRosterOf(access: AccessData, teamName: string, me: string): AccessUser[] {
   const t = norm(teamName)
-  return access.users.filter((u) => u.role === 'member' && (u.team ? norm(u.team) === t : u.addedBy === me))
+  return access.users.filter((u) => (u.role === 'member' || u.role === 'leader') && (u.team ? sameTeam(u.team, t) : u.addedBy === me))
 }
 
 // 이 평가 팀원에 해당하는 명단 줄

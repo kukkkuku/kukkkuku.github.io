@@ -36,6 +36,7 @@ import { useAccessData } from '../../hooks/useAccessData'
 import { isPendingEmail } from '../../utils/accessSheet'
 import GoogleAccountMenu from '../GoogleAccountMenu'
 import NoticeBell from '../NoticeBell'
+import AppVersion from '../AppVersion'
 import DataResetDialog from '../DataResetDialog'
 import DataManagerDrawer from '../DataManagerDrawer'
 import { ManualPanel, type ManualArea } from '../ManualLink'
@@ -384,8 +385,11 @@ export default function Sidebar({ perf, collapsed, width, animate = true }: { pe
       className={`sticky top-0 flex h-screen shrink-0 flex-col bg-canvas px-2.5 pb-3 pt-1.5 ${animate ? 'transition-[width] duration-200' : ''}`}
       aria-label="메뉴"
     >
-      <nav className="mt-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        <div className="space-y-0.5">{item('home', '홈', House, mode === 'home', () => mode !== 'home' && setMode('home'))}</div>
+      <div className="relative z-40 mt-2 flex items-center gap-0.5">
+        <div className="min-w-[60px] flex-1">{item('home', '홈', House, mode === 'home', () => mode !== 'home' && setMode('home'))}</div>
+        {!collapsed && <AppVersion compact align="left" />}
+      </div>
+      <nav className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
 
         {label('과제 입력')}
         <div className="space-y-0.5">
@@ -517,6 +521,7 @@ export function TopNav({
       {/* 영역 전환: 사이드바와 같은 순서(홈 · 과제 입력 · 성과관리) */}
       <span className="ml-1 flex items-center gap-0.5 rounded-[9px] bg-black/[0.05] p-0.5">
         {seg(mode === 'home', '홈', () => mode !== 'home' && setMode('home'))}
+        <AppVersion compact align="left" />
         {seg(inTasks, '과제 입력', () => {
           if (mode !== 'tasks') setMode('tasks')
         })}

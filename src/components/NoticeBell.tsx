@@ -6,7 +6,6 @@ import { Bell, RefreshCw, Sparkles, Trash2 } from 'lucide-react'
 import { useNoticeCenter } from '../state/NoticeCenter'
 import { refreshToLatest, useUpdateState } from '../utils/appUpdate'
 import IconButton from './IconButton'
-import AppVersion from './AppVersion'
 import Button from './Button'
 import { ic, icSm } from './ui/icon'
 
@@ -36,7 +35,6 @@ export default function NoticeBell() {
 
   return (
     <div className="flex items-center gap-1">
-    <AppVersion />
     <div ref={ref} className="relative">
       <IconButton
         onClick={() => setOpen((v) => !v)}

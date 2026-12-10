@@ -6,6 +6,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { ChevronDown, PanelLeftClose, PanelLeftOpen, PanelTop } from 'lucide-react'
 import Sidebar, { HeaderAccount, TopNav, type SidebarPerfExtras } from './Sidebar'
 import NoticeBell from '../NoticeBell'
+import AppVersion from '../AppVersion'
 
 // 메뉴 모양: open(펼침) · rail(아이콘만) · top(위 메뉴) · hidden(사이드바 숨김). 사이드바 경계를 끌면 폭 조절, 누르거나 ⌘B면 숨김/펼침
 export type ShellLayout = 'open' | 'rail' | 'top' | 'hidden'
@@ -181,6 +182,7 @@ export function PageHeader({ area, chooser, title, actions }: { area?: string; c
   return (
     <header className="shell-header flex min-h-[48px] flex-wrap items-center gap-x-2.5 gap-y-1 px-2 py-2 text-[length:calc(14px*var(--ui-fs,1))]">
       <LayoutToggle />
+      {(ctx?.layout === 'rail' || ctx?.layout === 'hidden') && <AppVersion align="left" />}
       {(area || chooser) && (
         <>
           <span className="flex flex-wrap items-center gap-2.5 font-medium text-label-2">

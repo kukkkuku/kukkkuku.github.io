@@ -62,6 +62,7 @@ function migrateMember(raw: Record<string, unknown>): TeamMember | null {
         : null,
     email: typeof raw.email === 'string' && raw.email ? raw.email : undefined,
     team: typeof raw.team === 'string' && raw.team ? raw.team : undefined,
+    rosterDefaultsApplied: raw.rosterDefaultsApplied === true,
     extra: stringMap(raw.extra),
   }
 }
