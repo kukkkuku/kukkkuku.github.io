@@ -54,7 +54,7 @@ export function seedRosterDetails(access: AccessData, members: TeamMember[], tea
     const u = candidates[0]
     changed = true
     return { ...m, name: norm(m.name) || u.name, email: email && !isPendingEmail(email) ? m.email : isPendingEmail(u.email) ? undefined : u.email,
-      team: norm(m.team) || u.team, role: norm(m.role) || (u.role === 'leader' ? '팀장' : '팀원'), rosterDefaultsApplied: true }
+      team: norm(m.team) || u.team, role: norm(m.role) || (u.role === 'member' ? '팀원' : '팀장'), rosterDefaultsApplied: true }
   })
   return changed ? next : members
 }
@@ -64,7 +64,7 @@ export function seedRosterDetails(access: AccessData, members: TeamMember[], tea
 //  평가에 자동으로 들어갔다. 이름이 다르면 평가 목록 위 「팀 이름 맞추기」 안내로 맞춘다)
 export function teamRosterOf(access: AccessData, teamName: string, me: string): AccessUser[] {
   const t = norm(teamName)
-  return access.users.filter((u) => (u.role === 'member' || u.role === 'leader') && (u.team ? sameTeam(u.team, t) : u.addedBy === me))
+  return access.users.filter((u) => (u.team ? sameTeam(u.team, t) : u.role === 'member' && u.addedBy === me))
 }
 
 // 이 평가 팀원에 해당하는 명단 줄
