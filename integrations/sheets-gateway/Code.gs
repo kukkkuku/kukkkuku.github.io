@@ -3,7 +3,7 @@
  * Script Properties 설정은 README를 참고하세요. */
 // 배포용 파일에는 현재 앱 설정을 채워 제공합니다. 저장소 기본값은 빈 상태(거부)입니다.
 var PACE_SETUP = {clientId:'',accessSheetId:'',sheetIds:[],emails:[]};
-var PACE_VERSION = 'pace-sheets-gateway-v4';
+var PACE_VERSION = 'pace-sheets-gateway-v6';
 var PACE_LEASE_MS = 120000;
 var PACE_RECEIPT_MS = 21600000;
 
@@ -36,7 +36,8 @@ function locked_(req, actor, resource) {
     if (watch.length > 3 || watch.some(function(t){return typeof t !== 'string' || !t || t.length > 100;})) fail_('BAD_REQUEST','일정표 이름을 확인해 주세요.');
     var secret = Utilities.getUuid()+Utilities.getUuid();
     lease = {id:Utilities.getUuid(), secretHash:hash_(secret), sub:actor.sub, ownerName:actor.name, ownerEmail:actor.email, expiresAt:now+PACE_LEASE_MS, watchTabs:watch};
-    if (resource.id !== '__create__') lease.snapshot = snapshot_(resource.id, watch, req.accessToken);
+    lease.watchIds={};
+    if (resource.id !== '__create__') lease.snapshot = snapshot_(resource.id, watch, req.accessToken,lease.watchIds);
     lease.expiresAt=Date.now()+PACE_LEASE_MS;
     props.setProperty(key,JSON.stringify(lease));
     return {id:lease.id, secret:secret, expiresAt:lease.expiresAt, ownerName:actor.name};
@@ -45,7 +46,7 @@ function locked_(req, actor, resource) {
   if (req.action === 'write') {
     validRequestId_(req.requestId);
     var receiptKey = receiptKey_(actor,req.requestId), prior = parse_(props.getProperty(receiptKey));
-    var digest = hash_(JSON.stringify([req.resourceId,req.path,req.method,req.body]));
+    var digest = hash_(JSON.stringify([req.resourceId,req.path,req.method,req.body,req.closeWatch===true]));
     if (prior) {
       if (prior.digest !== digest) fail_('REPLAY_MISMATCH','동일 요청 번호에 다른 내용이 들어왔습니다.');
       return receiptValue_(prior);
@@ -61,7 +62,9 @@ function locked_(req, actor, resource) {
     lease.expiresAt = now+PACE_LEASE_MS;props.setProperty(key,JSON.stringify(lease));return {expiresAt:lease.expiresAt};
   }
   validatePath_(req,resource.id);
-  if (resource.id !== '__create__' && lease.snapshot !== snapshot_(resource.id,lease.watchTabs,req.accessToken)) fail_('CONFLICT','저장 준비 중 시트 내용이 바뀌었습니다. 최신 시트를 다시 불러와 변경 내용을 확인해 주세요.');
+  var touches=touchesWatched_(req,lease);
+  if(lease.closedWatch&&touches)fail_('WATCH_CLOSED','이 저장 작업의 표 반영은 이미 끝났습니다. 새 저장 작업으로 다시 확인해 주세요.');
+  if (resource.id !== '__create__' && !lease.closedWatch && lease.snapshot !== snapshot_(resource.id,lease.watchTabs,req.accessToken)) fail_('CONFLICT','저장 준비 중 시트 내용이 바뀌었습니다. 최신 시트를 다시 불러와 변경 내용을 확인해 주세요.');
   lease.expiresAt = now+PACE_LEASE_MS;props.setProperty(key,JSON.stringify(lease));
   var record = {state:'pending',digest:digest,expiresAt:now+PACE_RECEIPT_MS};
   prune_(props,now);
@@ -83,7 +86,9 @@ function locked_(req, actor, resource) {
   record.state='applied';props.setProperty(receiptKey,JSON.stringify(record));
   try {record.result=encode_(body);if(record.result.length<=7500)record.state='done';else delete record.result;}catch(err){delete record.result;}
   props.setProperty(receiptKey,JSON.stringify(record));prune_(props,now);
-  try { if(resource.id!=='__create__')lease.snapshot=snapshot_(resource.id,lease.watchTabs,req.accessToken); }
+  // 표 반영을 마친 뒤에는 그 표에 대한 추가 쓰기를 금지한다. 변경 기록만 남기는 동안 큰 표를 재조회하지 않는다.
+  if(req.closeWatch===true)lease.closedWatch=true;
+  try { if(resource.id!=='__create__'&&!lease.closedWatch)lease.snapshot=snapshot_(resource.id,lease.watchTabs,req.accessToken); }
   catch(err){lease.uncertain=true;}
   lease.expiresAt=Date.now()+PACE_LEASE_MS;props.setProperty(key,JSON.stringify(lease));
   return body;
@@ -140,7 +145,7 @@ function resource_(id,actor,token){
   if(!cache.get(accessKey)){googleJson_('https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(id)+'?fields=spreadsheetId',token);cache.put(accessKey,'1',30);}
   return {id:id,key:'pace-lease:'+hash_('sheet:'+id)};
 }
-function snapshot_(id,tabs,token){
+function snapshot_(id,tabs,token,scope){
   var base='https://sheets.googleapis.com/v4/spreadsheets/'+encodeURIComponent(id);
   var meta=googleJson_(base+'?fields=sheets(properties(sheetId,title,gridProperties(rowCount,columnCount)),merges)',token);
   var names=(meta.sheets||[]).map(function(s){return s.properties.title;}).sort(),parts=[names];
@@ -148,6 +153,7 @@ function snapshot_(id,tabs,token){
     if(names.indexOf(tab)<0){parts.push([tab,null]);return;}
     var range="'"+tab.replace(/'/g,"''")+"'";
     var sheet=meta.sheets.filter(function(s){return s.properties.title===tab;})[0];
+    if(scope)scope[tab]=sheet.properties.sheetId;
     // 빈 영역 전체의 서식까지 한 응답으로 읽으면 Google 응답이 잘릴 수 있다.
     // 값·수식이 있는 표의 크기를 먼저 확인하고, 그 표의 값·서식·메모는 작은 블록으로 비교한다.
     var values=googleJson_(base+'/values/'+encodeURIComponent(range)+'?valueRenderOption=FORMULA',token).values||[];
@@ -166,6 +172,20 @@ function snapshot_(id,tabs,token){
   return hash_(JSON.stringify(canonical_(parts)));
 }
 function columnName_(n){var result='';while(n>0){n--;result=String.fromCharCode(65+n%26)+result;n=Math.floor(n/26);}return result;}
+function touchesWatched_(req,lease){
+  var tabs=lease.watchTabs||[],ids=Object.keys(lease.watchIds||{}).map(function(t){return lease.watchIds[t];});
+  if(!tabs.length||!ids.length)return true;
+  function watchedRange(range){var m=String(range||'').match(/^(?:'((?:[^']|'')+)'|([^!]+))!/);return !m||tabs.indexOf(m[1]?m[1].replace(/''/g,"'"):m[2])>=0;}
+  var body=JSON.parse(req.body);
+  if(req.path.indexOf('/values/')>=0){var part=req.path.split('/values/')[1].split(':append')[0];return watchedRange(decodeURIComponent(part));}
+  if(req.path.indexOf('/values:batchUpdate')>=0)return !Array.isArray(body.data)||body.data.some(function(d){return watchedRange(d.range);});
+  if(!Array.isArray(body.requests))return true;
+  return body.requests.some(function(op){
+    if(op.addSheet)return tabs.indexOf((op.addSheet.properties||{}).title)>=0;
+    var found=[],walk=function(v){if(!v||typeof v!=='object')return;Object.keys(v).forEach(function(k){if(k==='sheetId')found.push(v[k]);else if(typeof v[k]==='object')walk(v[k]);});};walk(op);
+    return !found.length||found.some(function(id){return ids.indexOf(id)>=0;});
+  });
+}
 function validatePath_(req,id){
   if(req.method!=='POST'||typeof req.body!=='string'||req.body.length>10000000||typeof req.path!=='string')fail_('BAD_REQUEST','잘못된 시트 저장 요청입니다.');
   if(id==='__create__'){if(req.path!=='/v4/spreadsheets')fail_('BAD_REQUEST','잘못된 파일 생성 요청입니다.');}
@@ -177,9 +197,15 @@ function validatePath_(req,id){
 }
 function googleJson_(url,token){
   var options={muteHttpExceptions:true};if(token)options.headers={Authorization:'Bearer '+token};
-  var res=UrlFetchApp.fetch(url,options),status=res.getResponseCode();
-  if(status<200||status>=300)fail_(status===401||status===400?'AUTH_REQUIRED':'GOOGLE_API',status===403?'이 계정에 시트 접근 권한이 없습니다.':'구글 인증 또는 시트 확인에 실패했습니다.',{status:status});
-  return JSON.parse(res.getContentText());
+  var res=UrlFetchApp.fetch(url,options),status=res.getResponseCode(),text=res.getContentText();
+  if(status<200||status>=300){
+    var info=parse_(text)||{},oauth=url.indexOf('/tokeninfo')>=0||url.indexOf('/userinfo')>=0;
+    var auth=status===401||(oauth&&status===400);
+    var detail=info.error&&info.error.message||info.error_description||'';
+    var why=detail?safeError_({message:detail},{accessToken:token}):'';
+    fail_(auth?'AUTH_REQUIRED':'GOOGLE_API',(auth?'구글 연결이 만료되었거나 유효하지 않습니다. 같은 계정으로 다시 연결해 주세요.':'구글 시트 조회 오류')+' (HTTP '+status+')'+(why?': '+why:''),{status:status});
+  }
+  return JSON.parse(text);
 }
 function result_(id,actor){validRequestId_(id);var record=parse_(PropertiesService.getScriptProperties().getProperty(receiptKey_(actor,id)));if(!record)return {state:'missing'};if(record.expiresAt<=Date.now())return {state:'expired'};if(record.state==='done')return {state:'done',value:decode_(record.result)};return {state:record.state,error:record.error||null};}
 function receiptValue_(record){if(record.state==='done')return decode_(record.result);if(record.state==='failed')fail_(record.error.code,record.error.message,record.error.details);fail_('WRITE_UNCERTAIN','이 요청은 이미 처리됐거나 결과 확인 중입니다. 시트를 다시 불러와 확인해 주세요.');}

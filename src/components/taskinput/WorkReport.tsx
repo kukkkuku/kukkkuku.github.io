@@ -285,13 +285,13 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress }: { on
     </div>
     {(cacheError||error)&&<p role="alert" className="rounded-control bg-danger-soft p-2 text-sm text-danger">{error||cacheError}</p>}
     {message&&<p role="status" className="sr-only">{message}</p>}
-    <div className="overflow-hidden rounded-panel border border-separator">
-      <div className="flex h-[38px] items-center gap-2 px-4 [background:var(--tabbar-bg,rgb(0_0_0/0.04))]">
+    <div className="min-w-0">
+      <div className="flex h-[38px] items-center gap-2 px-1 [background:var(--tabbar-bg,rgb(0_0_0/0.04))]">
         <div className="flex shrink-0 items-center gap-0.5" role="group" aria-label="보기 모드">{([['list',List,'업무 보기'],['excel',Table2,'엑셀 모드']] as const).map(([mode,Icon,label])=><button key={mode} type="button" title={label} aria-label={label} aria-pressed={view===mode} onClick={()=>setView(mode)} className={`flex h-7 w-8 items-center justify-center rounded-[7px] ${view===mode?'bg-black/[0.07] text-label':'text-label-2 hover:bg-black/[0.04]'}`}><Icon size={16} strokeWidth={1.8}/></button>)}</div>
         <span className="h-5 w-px shrink-0 bg-separator"/>
         <div role="tablist" aria-label="업무분장 탭" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">{['',...tabs].map(name=><button key={name} type="button" role="tab" aria-selected={activeTab===name} onClick={()=>{setActiveTab(name);setLv1('');setLv2('');setLv3('')}} className={`flex h-[26px] shrink-0 items-center gap-1.5 rounded-[10px] px-[11px] text-[13px] ${activeTab===name?'l1-tab-on font-semibold text-label':'l1-tab-sep font-medium text-label-2 hover:bg-black/[0.06]'}`}><span>{name||'전체'}</span><span className="text-xs font-medium text-label-3">{name?listRows.filter(r=>r.category===name).length:listRows.length}</span></button>)}</div>
       </div>
-      <div className="space-y-2 p-2.5">
+      <div className="space-y-2 py-2.5">
       <div className="flex flex-wrap items-center gap-2" role="group" aria-label="업무 보기 필터"><input aria-label="업무·담당자 검색" placeholder="업무·담당자 검색" value={query} onChange={e=>setQuery(e.target.value)} className={`${inputClass} max-w-40`} />
         <Select aria-label="팀 필터" value={teamFilter} onChange={e=>{setTeamFilter(e.target.value);setLv1('');setLv2('');setLv3('')}} className="h-8 w-40 px-2.5 text-sm"><option value="">팀 · 전체</option>{[...teamOptions].map(([key,name])=><option key={key} value={key}>{name}</option>)}</Select>
 

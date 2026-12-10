@@ -16,9 +16,10 @@ import type {
   TaskPeerReview,
   TeamMember,
   WorkBoard,
+  WorkItem,
 } from '../types'
 import { createEmptyBoard, detachMember, rematchAssignees } from '../utils/workBoard'
-import { syncContributionsToAssignees } from '../utils/assigneeSync'
+import { assigneesOf, syncContributionsToAssignees } from '../utils/assigneeSync'
 import { reconcileEvalTasks } from '../utils/evalReconcile'
 
 export type AppAction =
@@ -154,27 +155,16 @@ function computePeerInformedShares(taskId: string, activeMembers: TeamMember[], 
   return shares
 }
 
-// For every task whose contributions are untouched by hand (none recorded yet, or all
-// still auto), (re)split its 100% across the currently *active* members -- inactive
-// members don't hold a contribution share, so the matrix's 100% total is reachable
-// using only the members still shown there. If that task has peer-review contribution
-// ratings, the split follows those (averaged, normalized to 100) instead of an equal
-// split -- teammates' own account of who did how much is a better starting point than
-// a blind equal share; the lead still edits from there like any other auto value. Runs
-// after any action that can change the task/member count, a member's active flag, or
-// its peer reviews, and once on app load, so this stays true regardless of order, and
-// also repairs data that predates this behavior. Tasks someone has already hand-edited
-// (isFullyAuto false) are normally left alone -- except tasks in `forceTaskIds`, which
-// are re-split even if hand-edited. UPDATE_MEMBER passes the set of tasks the member
-// being (de)activated actually has a contribution row for, so toggling someone's
-// active flag always re-equalizes the tasks that toggle affects, instead of leaving a
-// stale share behind on any task the lead had already hand-tuned.
+// 자동 기여도는 연결된 L3의 활성 담당자에게만 배분한다.
+// 연결 없는 과제는 기존 참여자만 유지하고, 참여자가 없으면 0으로 둔다.
+// 직접 수정한 값은 유지하며, 강제 재배분도 같은 참여자 범위를 사용한다.
 export function syncAutoDistribution(
   tasks: Task[],
   members: TeamMember[],
   contributions: Contribution[],
   peerReviews: PeerReview[] = [],
   forceTaskIds?: Set<string>,
+  workItems: WorkItem[] = [],
 ): Contribution[] {
   const activeMembers = members.filter((m) => m.active)
   if (activeMembers.length === 0) return contributions
@@ -185,12 +175,17 @@ export function syncAutoDistribution(
     const isFullyAuto = taskContributions.every((c) => c.isAutoDistributed)
     if (!isFullyAuto && !forceTaskIds?.has(task.id)) continue
 
-    const peerShares = computePeerInformedShares(task.id, activeMembers, peerReviews)
-    const equalShares = distributeEqually(activeMembers.length)
-    const desired: Contribution[] = activeMembers.map((member, i) => ({
+    const linked = !!task.workItemIds?.length
+    const eligibleIds = linked
+      ? assigneesOf(task, workItems, new Set(activeMembers.map((m) => m.id)))
+      : taskContributions.filter((c) => c.contributionPercent > 0).map((c) => c.memberId)
+    const eligible = activeMembers.filter((m) => eligibleIds.includes(m.id))
+    const peerShares = computePeerInformedShares(task.id, eligible, peerReviews)
+    const equalShares = distributeEqually(eligible.length)
+    const desired: Contribution[] = activeMembers.map((member) => ({
       taskId: task.id,
       memberId: member.id,
-      contributionPercent: peerShares ? (peerShares.get(member.id) ?? 0) : equalShares[i],
+      contributionPercent: peerShares ? (peerShares.get(member.id) ?? 0) : (equalShares[eligible.findIndex((m) => m.id === member.id)] ?? 0),
       personalPerformanceGrade: taskContributions.find((c) => c.memberId === member.id)?.personalPerformanceGrade ?? null,
       isAutoDistributed: true,
     }))
@@ -209,8 +204,7 @@ export function syncAutoDistribution(
 function withEvalSync(s: AppState): AppState {
   if (!s.workBoard?.items) return s
   const r = reconcileEvalTasks(s, appReducer)
-  if (r === s || r.tasks === s.tasks) return r
-  return { ...r, contributions: syncAutoDistribution(r.tasks, r.members, r.contributions, r.peerReviews) }
+  return { ...r, contributions: syncAutoDistribution(r.tasks, r.members, syncContributionsToAssignees(r, r.workBoard.items), r.peerReviews, undefined, r.workBoard.items) }
 }
 
 export function appReducer(state: AppState, action: AppAction): AppState {
@@ -284,12 +278,12 @@ export function appReducer(state: AppState, action: AppAction): AppState {
           })),
         ]
       }
-      return withEvalSync({ ...state, tasks, contributions: syncAutoDistribution(tasks, state.members, contributions, state.peerReviews) })
+      return withEvalSync({ ...state, tasks, contributions: syncAutoDistribution(tasks, state.members, contributions, state.peerReviews, undefined, state.workBoard.items) })
     }
 
     case 'ADD_TASK': {
       const tasks = [...state.tasks, action.payload]
-      return { ...state, tasks, contributions: syncAutoDistribution(tasks, state.members, state.contributions, state.peerReviews) }
+      return { ...state, tasks, contributions: syncAutoDistribution(tasks, state.members, state.contributions, state.peerReviews, undefined, state.workBoard.items) }
     }
 
     case 'UPDATE_TASK':
@@ -333,7 +327,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       ]
       const peerReviews = state.peerReviews.map((r) => (r.taskId && gone.has(r.taskId) ? { ...r, taskId: keep.id } : r))
       const taskPeerReviews = state.taskPeerReviews.filter((r) => !gone.has(r.taskId))
-      return { ...state, tasks, peerReviews, taskPeerReviews, contributions: syncAutoDistribution(tasks, state.members, contributions, peerReviews) }
+      return { ...state, tasks, peerReviews, taskPeerReviews, contributions: syncAutoDistribution(tasks, state.members, contributions, peerReviews, undefined, state.workBoard.items) }
     }
 
     // 평가과제 풀기: 여러 L3가 묶인 과제를 L3 하나당 과제 하나로 나눈다. 원래 과제(등급·목표·기여도 그대로)는
@@ -380,18 +374,18 @@ export function appReducer(state: AppState, action: AppAction): AppState {
           })),
         ]
       })
-      return { ...state, tasks, contributions: syncAutoDistribution(tasks, state.members, contributions, state.peerReviews) }
+      return { ...state, tasks, contributions: syncAutoDistribution(tasks, state.members, contributions, state.peerReviews, undefined, state.workBoard.items) }
     }
 
     case 'DELETE_TASK': {
       const tasks = state.tasks.filter((t) => t.id !== action.payload.id)
       const contributions = state.contributions.filter((c) => c.taskId !== action.payload.id)
       const taskPeerReviews = state.taskPeerReviews.filter((r) => r.taskId !== action.payload.id)
-      return { ...state, tasks, taskPeerReviews, contributions: syncAutoDistribution(tasks, state.members, contributions, state.peerReviews) }
+      return { ...state, tasks, taskPeerReviews, contributions: syncAutoDistribution(tasks, state.members, contributions, state.peerReviews, undefined, state.workBoard.items) }
     }
 
     case 'IMPORT_TASKS':
-      return { ...state, tasks: action.payload, contributions: syncAutoDistribution(action.payload, state.members, state.contributions, state.peerReviews) }
+      return { ...state, tasks: action.payload, contributions: syncAutoDistribution(action.payload, state.members, state.contributions, state.peerReviews, undefined, state.workBoard.items) }
 
     case 'ADD_MEMBER': {
       const members = [...state.members, action.payload]
@@ -399,7 +393,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         ...state,
         members,
         workBoard: rematchAssignees(state.workBoard, members),
-        contributions: syncAutoDistribution(state.tasks, members, state.contributions, state.peerReviews),
+        contributions: syncAutoDistribution(state.tasks, members, state.contributions, state.peerReviews, undefined, state.workBoard.items),
       }
     }
 
@@ -414,7 +408,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         ...state,
         members,
         workBoard: rematchAssignees(state.workBoard, members),
-        contributions: syncAutoDistribution(state.tasks, members, state.contributions, state.peerReviews, forceTaskIds),
+        contributions: syncAutoDistribution(state.tasks, members, state.contributions, state.peerReviews, forceTaskIds, state.workBoard.items),
       }
     }
 
@@ -432,7 +426,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         workBoard: removed ? detachMember(state.workBoard, removed) : state.workBoard,
         meetingNotes,
         peerReviews,
-        contributions: syncAutoDistribution(state.tasks, members, contributions, state.peerReviews),
+        contributions: syncAutoDistribution(state.tasks, members, contributions, state.peerReviews, undefined, state.workBoard.items),
       }
     }
 
@@ -441,7 +435,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         ...state,
         members: action.payload,
         workBoard: rematchAssignees(state.workBoard, action.payload),
-        contributions: syncAutoDistribution(state.tasks, action.payload, state.contributions, state.peerReviews),
+        contributions: syncAutoDistribution(state.tasks, action.payload, state.contributions, state.peerReviews, undefined, state.workBoard.items),
       }
 
     case 'SET_CONTRIBUTION_PERCENT': {
@@ -481,21 +475,21 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     // 않은(auto 상태인) 과제의 기여도 배분도 그 피어리뷰 평균을 따라
     // 함께 갱신한다 -- "피어리뷰 받으면 그걸로 우선 배분, 팀장이 수정".
     case 'IMPORT_PEER_REVIEWS':
-      return { ...state, peerReviews: action.payload, contributions: syncAutoDistribution(state.tasks, state.members, state.contributions, action.payload) }
+      return { ...state, peerReviews: action.payload, contributions: syncAutoDistribution(state.tasks, state.members, state.contributions, action.payload, undefined, state.workBoard.items) }
 
     case 'ADD_PEER_REVIEW': {
       const peerReviews = [...state.peerReviews, action.payload]
-      return { ...state, peerReviews, contributions: syncAutoDistribution(state.tasks, state.members, state.contributions, peerReviews) }
+      return { ...state, peerReviews, contributions: syncAutoDistribution(state.tasks, state.members, state.contributions, peerReviews, undefined, state.workBoard.items) }
     }
 
     case 'UPDATE_PEER_REVIEW': {
       const peerReviews = state.peerReviews.map((r) => (r.id === action.payload.id ? action.payload : r))
-      return { ...state, peerReviews, contributions: syncAutoDistribution(state.tasks, state.members, state.contributions, peerReviews) }
+      return { ...state, peerReviews, contributions: syncAutoDistribution(state.tasks, state.members, state.contributions, peerReviews, undefined, state.workBoard.items) }
     }
 
     case 'DELETE_PEER_REVIEW': {
       const peerReviews = state.peerReviews.filter((r) => r.id !== action.payload.id)
-      return { ...state, peerReviews, contributions: syncAutoDistribution(state.tasks, state.members, state.contributions, peerReviews) }
+      return { ...state, peerReviews, contributions: syncAutoDistribution(state.tasks, state.members, state.contributions, peerReviews, undefined, state.workBoard.items) }
     }
 
     case 'SET_EVALUATION_STATUS':

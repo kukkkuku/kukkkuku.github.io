@@ -1,11 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState, type ReactNode } from 'react'
 import type { AppState } from '../types'
+import { syncContributionsToAssignees } from '../utils/assigneeSync'
 import { appReducer, createEmptyState, syncAutoDistribution, type AppAction } from './appReducer'
 import { isUntouchedLegacySample, migrateAppState } from '../utils/migrate'
 import { useWorkspaces, workspaceStateKey } from './WorkspaceContext'
 
 function withAutoDistribution(state: AppState): AppState {
-  return { ...state, contributions: syncAutoDistribution(state.tasks, state.members, state.contributions, state.peerReviews) }
+  return { ...state, contributions: syncAutoDistribution(state.tasks, state.members, syncContributionsToAssignees(state, state.workBoard.items), state.peerReviews, undefined, state.workBoard.items) }
 }
 
 function loadInitialState(storageKey: string): AppState {

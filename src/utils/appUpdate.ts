@@ -17,6 +17,7 @@ export interface UpdateState {
   checkStatus: 'idle' | 'checking' | 'ok' | 'error'
   waiting: boolean // 새 index.html이 아직 안 내려와 15초마다 다시 확인 중
   checking: boolean // 누른 직후 새 화면 파일을 확인하는 몇 초
+  refreshError: string | null
 }
 interface RemoteVersion { id: string; version?: string; notes: string[] }
 
@@ -41,7 +42,7 @@ const openedFor = (() => {
   }
 })()
 
-let state: UpdateState = { next: null, latest: null, checkedAt: null, checkStatus: 'idle', waiting: !!openedFor && openedFor > __APP_BUILD__, checking: false }
+let state: UpdateState = { next: null, latest: null, checkedAt: null, checkStatus: 'idle', waiting: !!openedFor && openedFor > __APP_BUILD__, checking: false, refreshError: null }
 const listeners = new Set<() => void>()
 function set(patch: Partial<UpdateState>) {
   state = { ...state, ...patch }
@@ -97,11 +98,14 @@ function openLatest(id: string) {
 export async function refreshToLatest(): Promise<void> {
   const next = state.next
   if (!next) return
-  if (state.waiting) return openLatest(next.id)
-  set({ checking: true })
+  if (state.checking) return
+  set({ checking: true, refreshError: null })
   const got = await htmlBuildId()
-  // id를 못 읽으면(옛 빌드라 meta가 없는 등) 그냥 연다. 그새 더 새 버전이 올라왔으면 그것으로 연다.
-  if (got === null || got >= next.id) return openLatest(got ?? next.id)
+  if (got === null) {
+    set({ checking: false, waiting: false, refreshError: '최신 화면을 불러오지 못했습니다. 연결 상태를 확인한 뒤 다시 시도해 주세요.' })
+    return
+  }
+  if (got >= next.id) return openLatest(got)
   set({ checking: false, waiting: true })
 }
 
@@ -129,7 +133,8 @@ export function startUpdateWatch(): void {
     if (!state.waiting || !state.next) return
     tries++
     const got = await htmlBuildId()
-    if ((got !== null && got >= state.next.id) || tries >= 40) openLatest(got !== null && got > state.next.id ? got : state.next.id)
+    if (got !== null && got >= state.next.id) return openLatest(got)
+    if (tries >= 40) set({ waiting: false, refreshError: '최신 화면의 배포가 지연되고 있습니다. 잠시 후 업데이트를 다시 눌러 주세요.' })
   }, 15 * 1000)
   void waitTimer
 }

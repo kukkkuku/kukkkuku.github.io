@@ -908,6 +908,36 @@ export function fieldWrite(f: FieldDef, value: string): Pick<SheetCellWrite, 'va
 // 불러올 때(base)와 지금 시트 값이 다르면 그사이 누가 바꾼 것이므로 쓰지 않고 남긴다.
 // 시트에 보내는 순서: 기존 칸 쓰기(지금 행 번호) → 줄 지우기(아래부터) → 새 과제 줄 넣기(아래부터)
 //   → 구분 이름 칸 옮기기·병합 다시 잡기(다 끝난 뒤의 행 번호).
+// 다시 읽은 시트와 이미 일치하는 수정만 정리한다. 다른 미저장 내용은 그대로 남긴다.
+export function reconcileProgressDrafts(base: ProgressData, fresh: ProgressData, drafts: Drafts): Drafts {
+  const byKey = new Map(fresh.rows.map(r => [r.key, r]))
+  const edits: ProgressEdits = {}
+  for (const [key, edit] of Object.entries(drafts.edits)) {
+    const row = byKey.get(key)
+    if (!row) { edits[key] = edit; continue }
+    const next: RowEdit = { ...edit }
+    if (edit.cells) next.cells = Object.fromEntries(Object.entries(edit.cells).filter(([wk, cell]) => { const now = baseCell(row, wk); return now.m !== cell.m || now.f !== cell.f }))
+    if (edit.fields) next.fields = Object.fromEntries(Object.entries(edit.fields).filter(([id, value]) => baseField(row, id) !== value))
+    for (const kind of ['bg', 'notes', 'fmt'] as const) if (edit[kind]) next[kind] = Object.fromEntries(Object.entries(edit[kind]!).filter(([id, value]) => (row[kind]?.[id] ?? '') !== value))
+    for (const kind of ['cells', 'fields', 'bg', 'notes', 'fmt'] as const) if (next[kind] && !Object.keys(next[kind]!).length) delete next[kind]
+    if (Object.keys(next).length) edits[key] = next
+  }
+  const originalKeys = new Set(base.rows.map(r => r.key))
+  const matched = new Map<string, string>(), used = new Set<string>()
+  const newRows = drafts.newRows.filter(n => {
+    if (!n.fields.name?.trim()) return true
+    const candidates = fresh.rows.filter(r => !originalKeys.has(r.key) && !used.has(r.key) && r.l1 === n.l1 && r.l2 === n.l2 && r.l2Tag === n.l2Tag &&
+      Object.entries(n.fields).every(([id, value]) => baseField(r, id) === value) &&
+      Object.entries(n.cells).every(([wk, cell]) => { const now = baseCell(r, wk); return now.m === cell.m && now.f === cell.f }) &&
+      (['bg', 'notes', 'fmt'] as const).every(kind => Object.entries(n[kind] ?? {}).every(([id, value]) => (r[kind]?.[id] ?? '') === value)))
+    if (candidates.length !== 1) return true // 동명이 여러 줄이면 자동으로 지우지 않는다.
+    used.add(candidates[0].key); matched.set(NEW_PREFIX + n.id, candidates[0].key)
+    return false
+  })
+  const anchor = <T extends { anchor?: { key: string; where: 'above' | 'below' } }>(item: T): T => item.anchor && matched.has(item.anchor.key) ? { ...item, anchor: { ...item.anchor, key: matched.get(item.anchor.key)! } } : item
+  return { ...drafts, edits, newRows: newRows.map(anchor), moves: drafts.moves?.map(anchor), deleted: drafts.deleted?.filter(key => !originalKeys.has(key) || byKey.has(key)) }
+}
+
 export function buildSheetWrites(base: ProgressData, fresh: ProgressData, draftsIn: Drafts) {
   // 새 열 · 지운 열의 칸은 따로 모은다(열은 맨 끝에 넣고 지우므로 그 뒤에 쓴다)
   const newColIds = new Set((draftsIn.newCols ?? []).map((n) => n.id))

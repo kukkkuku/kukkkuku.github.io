@@ -84,6 +84,7 @@ import {
 import {
   NO_L1,
   buildSheetWrites,
+  reconcileProgressDrafts,
   describeChanges,
   CHANGE_LOG_TAB,
   CHANGE_LOG_HEADER,
@@ -230,7 +231,7 @@ function overlapCount(cur: ProgressData, fresh: ProgressData, drafts: Drafts): n
   return n
 }
 // 열어 둔 동안 시트를 다시 확인하는 간격
-const POLL_MS = 5 * 60 * 1000
+const POLL_MS = 60 * 1000
 // 이보다 오래전에 받은 내용이면 다시 열 때 최신인지 먼저 확인한다(권한이 없으면 「최신 내용 안 받음」)
 const STALE_MS = 60 * 60 * 1000
 // 시트에서 추진현황 탭을 값 + 주차 칸 배경색까지 읽는다.
@@ -644,6 +645,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
     setData(next)
     dataRef.current = next
     saveProgressData(next)
+    if (sameSource && previous) applyDrafts(reconcileProgressDrafts(previous, next, draftsRef.current))
     setError('')
   }
 
@@ -1186,7 +1188,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
   const busyRef = useRef(false)
   busyRef.current = loading || saving
   const lastCheckRef = useRef(0)
-  // 5분마다(이 화면을 보고 있을 때만, 이미 받은 토큰이 있을 때만 -- 권한 창이 뜨지 않게) 시트를 조용히 다시 읽는다.
+  // 1분마다(이 화면을 보고 있을 때만, 이미 받은 토큰이 있을 때만 -- 권한 창이 뜨지 않게) 시트를 조용히 다시 읽는다.
   // 달라졌으면: 저장 안 한 변경이 없고 칸을 입력하는 중이 아니면 바로 받고, 아니면 "새 내용 · 받기"만 띄운다.
   useEffect(() => {
     async function check() {
@@ -1211,10 +1213,10 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
         // 확인 못 하면 다음 차례에 다시
       }
     }
-    const t = window.setInterval(() => void check(), 60 * 1000)
+    const t = window.setInterval(() => void check(), 30 * 1000)
     // 화면을 열면 바로 한 번(받은 지 오래된 내용이면 -- 오랜만에 들어와도 최신인지 알 수 있게)
     const first = window.setTimeout(() => void check(), 1500)
-    const onBack = () => void check() // 다른 창에 있다 돌아오면 바로(5분이 지났으면)
+    const onBack = () => void check() // 다른 창에 있다 돌아오면 바로(1분이 지났으면)
     document.addEventListener('visibilitychange', onBack)
     window.addEventListener('focus', onBack)
     return () => {
@@ -1373,7 +1375,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
     setHistoryTick((n) => n + 1)
   }
   function updateDrafts(next: Drafts | ((cur: Drafts) => Drafts), kind = '') {
-    if (archiveRef.current) return // 지난 연도는 보기 전용
+    if (archiveRef.current || saving) return // 지난 연도와 저장 중에는 새 편집을 받지 않는다
     const cur = draftsRef.current
     const v = typeof next === 'function' ? next(cur) : next
     if (v === cur) return
@@ -1763,35 +1765,46 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
       }
       const fresh = await readFromSheet(data.spreadsheetId!, data.year ?? now.getFullYear(), data.tabTitle)
       if (fresh.tabTitle !== data.tabTitle) throw new Error(`시트의 추진현황 탭이 「${fresh.tabTitle}」로 바뀌었습니다. 다시 불러온 뒤 입력해 주세요.`)
+      const pending = reconcileProgressDrafts(data, fresh, drafts)
+      if (countDrafts(pending) === 0) {
+        accept(fresh, true)
+        clearHistory()
+        markSynced()
+        setMessage('작성한 내용이 구글시트에 이미 반영되어 있습니다. 최신 내용을 받았으며 중복 업로드하지 않았습니다.')
+        return
+      }
       // 임대를 얻기 전에 다른 사람이 저장한 내용도, 내 화면의 기준본과 비교한다.
       // 일부만 저장하지 않고 전체를 중단한다. 최신 내용 받기는 기존 초안을 유지한다.
       if (sheetSig(fresh) !== sheetSig(data)) {
         setRemote(fresh)
         throw new Error('불러온 뒤 시트에 새로운 변경 내용이 있습니다. 업로드하지 않았으며 내 작성 내용은 유지됩니다. 상단의 새 내용 받기로 변경 내용을 확인한 뒤 다시 저장해 주세요.')
       }
-      const { kept, conflicts, ...plan } = buildSheetWrites(data, fresh, drafts)
-      await writeSheetCells(data.spreadsheetId!, data.sheetGid!, plan, session)
+      const { kept, conflicts, ...plan } = buildSheetWrites(data, fresh, pending)
+      await writeSheetCells(data.spreadsheetId!, data.sheetGid!, plan, session ? { ...session, closeWatch: true } : undefined)
+      // 구글 저장 응답을 받은 즉시 반영된 수정은 정리한다. 변경 기록·재조회 실패가 이를 되돌리지 않는다.
+      applyDrafts(kept)
+      clearHistory()
       // 변경 기록(숨김 탭): 못 남겨도 저장은 된 것
       let logNote = ''
       try {
         const at = new Date().toLocaleString('sv-SE', { hour12: false }).slice(0, 16)
         const by = getConnectedEmail() ?? ''
-        const log = describeChanges(data, drafts, kept).map((c) => [at, by, data.tabTitle, c.task, c.what, c.before, c.after])
+        const log = describeChanges(data, pending, kept).map((c) => [at, by, data.tabTitle, c.task, c.what, c.before, c.after])
         if (log.length) await appendRows(data.spreadsheetId!, CHANGE_LOG_TAB, CHANGE_LOG_HEADER, log, { hidden: true }, session)
       } catch {
         logNote = ' (변경 기록은 남기지 못했습니다)'
       }
       // 저장한 뒤 시트를 다시 읽어 화면을 시트와 맞춘다.
-      accept(await readFromSheet(data.spreadsheetId!, data.year ?? now.getFullYear(), data.tabTitle))
-      updateDrafts(kept)
-      clearHistory()
+      let refreshNote = ''
+      try { accept(await readFromSheet(data.spreadsheetId!, data.year ?? now.getFullYear(), data.tabTitle)); markSynced() }
+      catch { setStale(true); refreshNote = ' 저장은 완료했지만 최신 표를 다시 받지 못했습니다. 시트 다시 불러오기를 눌러 주세요.' }
       setOpenKey(null)
       setMessage(
         `구글시트에 저장했습니다 · 고친 칸 ${plan.writes.length}${plan.inserts.length ? ` · 새 과제 ${plan.inserts.length}건` : ''}${plan.deletes.length ? ` · 지운 과제 ${plan.deletes.length}건` : ''}${plan.moves.length ? ` · 옮긴 줄 ${plan.moves.length}` : ''}${plan.colInserts.length ? ` · 새 열 ${plan.colInserts.length}` : ''}${plan.colDeletes.length ? ` · 지운 열 ${plan.colDeletes.length}` : ''}.` +
           (conflicts
             ? ` ${conflicts}건은 불러온 뒤 시트에서 먼저 바뀌었거나(또는 이름이 비어) 저장하지 않았습니다(주황 점으로 남겨 둠 · 확인 후 다시 저장).`
             : '') +
-          logNote,
+          logNote + refreshNote,
       )
       },[data.tabTitle])
     } catch (e) {
@@ -2296,7 +2309,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
   }
   async function acceptRemote() {
     if (!remote) return
-    const n = overlapCount(data!, remote, draftsRef.current)
+    const n = overlapCount(data!, remote, reconcileProgressDrafts(data!, remote, draftsRef.current))
     if (
       n > 0 &&
       !(await askConfirm({
@@ -2651,7 +2664,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
             ) : state === 'stale' ? null : state === 'locked' ? (
               <span className="shrink-0 font-medium text-label">🔒 읽기 전용 · 고쳐도 저장되지 않습니다</span>
             ) : (
-              <span className="flex shrink-0 items-center gap-1" title="열어 둔 동안 5분마다, 다시 열면 바로 시트와 견줘 봅니다">
+              <span className="flex shrink-0 items-center gap-1" title="열어 둔 동안 1분마다, 다시 열면 바로 시트와 견줘 봅니다">
                 <CircleCheck size={14} strokeWidth={2} className="text-emerald-600" />
                 최신 · {timeAgo(new Date(seenAt).toISOString())} 확인
                 {/* 다시 불러오기: 확인 시각 바로 뒤 아이콘(글자는 툴팁) */}
@@ -2671,6 +2684,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
               {reloadChanges.some((c) => !c.checked) && <Button variant="ghost" size="sm" onClick={() => { setReloadChanges((items) => items?.map((c) => ({ ...c, checked: true })) ?? null); setChangesOpen(false) }} title="행의 빨간 테두리와 탭의 빨간 점을 지웁니다">변경 확인 완료</Button>}
             </>}
             <span className="flex shrink-0 items-center gap-1.5">
+              {(state === 'unsaved' || state === 'unsavable') && <Button variant="secondary" size="sm" disabled={saving || loading} onClick={() => void (remote ? acceptRemote() : loadFromSheet())} title="내 미저장 내용을 보존하고 시트의 최신 내용을 받습니다"><RefreshCw {...icSm} />{remote ? '새 내용 받기' : '시트 다시 불러오기'}</Button>}
               {state === 'unsaved' || state === 'unsavable' ? (
                 <>
                   <button
@@ -2680,7 +2694,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
                     className="flex h-7 items-center gap-1 rounded-[7px] px-2 text-[#9A3412] hover:bg-black/[0.05] disabled:opacity-50"
                   >
                     <RotateCcw size={14} strokeWidth={2} />
-                    <span className="hidden 2xl:inline">되돌리기</span>
+                <span className="hidden 2xl:inline">되돌리기</span>
                   </button>
                   {state === 'unsaved' ? (
                     <button
@@ -3210,7 +3224,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
               srcHeights={srcHeights && rowPad >= 0}
               rowHeights={rowHeights}
               onRowHeights={changeRowHeights}
-              readOnly={readOnly}
+              readOnly={readOnly || saving}
               fields={eff.fields}
               optionsOf={optionsOf}
               headerStyle={eff.headerStyle}

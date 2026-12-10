@@ -5,7 +5,7 @@ const gatewayOverride = import.meta.env.VITE_SHEETS_GATEWAY_URL?.trim()
 export const SHEETS_GATEWAY_URL = gatewayOverride === 'off' ? '' : gatewayOverride || DEPLOYED_GATEWAY_URL
 export const gatewayConfigured = () => !!SHEETS_GATEWAY_URL
 export interface WriteOwner {ownerName:string;ownerEmail?:string;expiresAt:number;uncertain?:boolean}
-export interface SheetWriteLease {resourceId:string;id:string;secret:string;expiresAt:number}
+export interface SheetWriteLease {resourceId:string;id:string;secret:string;expiresAt:number;closeWatch?:boolean}
 export interface WriteStatus {state:'idle'|'acquiring'|'writing'|'blocked'|'uncertain';owner?:WriteOwner;message?:string}
 export class SheetsGatewayError extends Error {
   constructor(public code:string,message:string,public details?:{status?:number;owner?:WriteOwner}){super(message);this.name='SheetsGatewayError'}
@@ -62,7 +62,7 @@ export async function gatewayWrite<T>(token:string,url:string,init:{method:strin
   if(!resourceId)throw new SheetsGatewayError('BAD_REQUEST','시트 주소를 확인해 주세요.')
   if(!lease)return withGatewayLease(token,resourceId,session=>gatewayWrite(token,url,init,session))
   if(lease.resourceId!==resourceId)throw new SheetsGatewayError('LEASE_LOST','다른 시트의 저장 순서를 사용할 수 없습니다.')
-  const requestId=crypto.randomUUID(),payload={action:'write',resourceId,path:parsed.pathname+parsed.search,method:init.method,body:init.body,leaseId:lease.id,secret:lease.secret,requestId}
+  const requestId=crypto.randomUUID(),payload={action:'write',resourceId,path:parsed.pathname+parsed.search,method:init.method,body:init.body,leaseId:lease.id,secret:lease.secret,requestId,closeWatch:lease.closeWatch===true}
   try{return await request<T>(token,payload)}
   catch(error){
     // 전송 실패 때 쓰기를 재전송하지 않는다. 같은 요청의 서버 영수증만 조회한다.

@@ -202,20 +202,26 @@ async function sheetsFetch<T>(url: string, init?: { method: string; body: string
 
 
 // 구글 저장의 준비(최신 내용 읽기)부터 쓰기·재확인까지 같은 서버 임대 안에서 처리한다.
+function gatewayAuthFailure(error:unknown):never{
+  if(error instanceof SheetsGatewayError&&(error.code==='AUTH_REQUIRED'||error.status===401)){
+    sheetsToken=null;sheetsWriteToken=null;saveToken('sheets-read',null);saveToken('sheets-write',null);dropLoginToken()
+  }
+  throw error
+}
 export async function withSheetWriteSession<T>(spreadsheetId:string,operation:(lease?:SheetWriteLease)=>Promise<T>,watchTabs:string[]=[]):Promise<T>{
   if(!gatewayConfigured())return operation()
   const token=await getSheetsToken(true)
-  return withGatewayLease(token,spreadsheetId,operation,watchTabs)
+  try{return await withGatewayLease(token,spreadsheetId,operation,watchTabs)}catch(error){return gatewayAuthFailure(error)}
 }
 // 관리자의 명시적 연결 확인: 허용 사용자·시트 접근을 검사하며 데이터는 쓰지 않는다.
 export async function verifySheetsGateway(spreadsheetId:string){
   if(!gatewayConfigured())throw new Error('공통 저장 창구가 연결되지 않았습니다.')
-  return gatewayStatus(await getSheetsToken(true),spreadsheetId)
+  try{return await gatewayStatus(await getSheetsToken(true),spreadsheetId)}catch(error){return gatewayAuthFailure(error)}
 }
 export async function getSheetWriteOwner(spreadsheetId:string){
   if(!gatewayConfigured()||!hasSheetsTokenNow())return null
   const token=peekLoginToken(SHEETS_WRITE_SCOPE)??(sheetsWriteToken&&sheetsWriteToken.expiresAt-60000>Date.now()?sheetsWriteToken.token:null)
-  return token?gatewayStatus(token,spreadsheetId):null
+  try{return token?await gatewayStatus(token,spreadsheetId):null}catch(error){return gatewayAuthFailure(error)}
 }
 
 export interface SheetTabInfo {
