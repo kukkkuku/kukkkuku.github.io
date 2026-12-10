@@ -63,6 +63,10 @@ function syncTask(task: Task, want: string[], contributions: Contribution[], act
   return [...rest, ...rows]
 }
 
+function participantIds(task: Task, members: AppState['members']): Set<string> {
+  return new Set(members.filter(m => m.active || m.id === task.contributionLeaderId).map(m => m.id))
+}
+
 // L3에서 온 모든 평가과제를 담당자에 맞춘다. prevItems가 있으면 담당자가 바뀐 과제만(보드를 고쳤을 때).
 export function syncContributionsToAssignees(
   state: Pick<AppState, 'tasks' | 'members' | 'contributions'>,
@@ -70,11 +74,11 @@ export function syncContributionsToAssignees(
   prevItems?: WorkItem[],
   onlyTaskIds?: string[], // 주면 이 과제들만 맞춘다
 ): Contribution[] {
-  const activeIds = new Set(state.members.filter((m) => m.active).map((m) => m.id))
   let contributions = state.contributions
   for (const task of state.tasks) {
     if (!task.workItemIds?.length) continue
     if (onlyTaskIds && !onlyTaskIds.includes(task.id)) continue
+    const activeIds = participantIds(task, state.members)
     const want = assigneesOf(task, items, activeIds)
     if (prevItems && sameSet(assigneesOf(task, prevItems, activeIds), want)) continue
     contributions = syncTask(task, want, contributions, activeIds)
@@ -84,10 +88,9 @@ export function syncContributionsToAssignees(
 
 // 담당자와 참여자가 다른 평가과제(평가하기에서 알려 주고 한 번에 맞추기)
 export function tasksOutOfSync(state: Pick<AppState, 'tasks' | 'members' | 'contributions' | 'workBoard'>): Task[] {
-  const activeIds = new Set(state.members.filter((m) => m.active).map((m) => m.id))
   return state.tasks.filter((t) => {
     if (!t.workItemIds?.length) return false
-    const want = assigneesOf(t, state.workBoard.items, activeIds)
+    const want = assigneesOf(t, state.workBoard.items, participantIds(t, state.members))
     return want.length > 0 && !sameSet(participantsOf(t.id, state.contributions), want)
   })
 }
@@ -106,10 +109,9 @@ export interface OutOfSyncDetail {
 
 export function outOfSyncDetails(state: Pick<AppState, 'tasks' | 'members' | 'contributions' | 'workBoard'>): OutOfSyncDetail[] {
   const nameOf = new Map(state.members.map((m) => [m.id, m.name]))
-  const activeIds = new Set(state.members.filter((m) => m.active).map((m) => m.id))
   const names = (ids: string[]) => ids.map((id) => nameOf.get(id) ?? '(알 수 없음)')
   return tasksOutOfSync(state).map((task) => {
-    const want = assigneesOf(task, state.workBoard.items, activeIds)
+    const want = assigneesOf(task, state.workBoard.items, participantIds(task, state.members))
     const have = participantsOf(task.id, state.contributions)
     return {
       task,

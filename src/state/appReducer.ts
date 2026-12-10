@@ -175,6 +175,7 @@ export function syncAutoDistribution(
   for (const task of tasks) {
     const taskContributions = result.filter((c) => c.taskId === task.id)
     const isFullyAuto = taskContributions.every((c) => c.isAutoDistributed)
+    if (task.contributionLeaderId && !isFullyAuto) continue // 비활성 팀장의 명시적 배분도 유지
     if (!isFullyAuto && !forceTaskIds?.has(task.id)) continue
 
     const linked = !!task.workItemIds?.length

@@ -159,6 +159,8 @@ export default function EvaluationMatrix() {
   // 성과등급이 하나도 없으면 점수가 전부 0이라 순위·등급이 의미 없다 -- 그때는 숨긴다.
   const hasScores = tasks.some((t) => t.performanceGrade !== null)
   const activeMemberIds = new Set(activeMembers.map((m) => m.id))
+  const inactiveLeaderShare = (task: (typeof tasks)[number]) => task.contributionLeaderId && !activeMemberIds.has(task.contributionLeaderId)
+    ? `팀장 ${getContributionPercent(contributions, task.id, task.contributionLeaderId)}% 포함` : null
 
   // 과제명 컬럼 하나만 너비 조절이 가능하다 -- 나머지(기여도 합계, 팀원별
   // 기여도·개인수행등급)는 타이틀에 맞춘 고정 폭을 쓴다.
@@ -205,7 +207,7 @@ export default function EvaluationMatrix() {
   }
 
   const invalidTasks = tasks
-    .map((task) => ({ task, sum: getTaskContributionSum(contributions, task.id, activeMemberIds) }))
+    .map((task) => ({ task, sum: getTaskContributionSum(contributions, task.id, activeMemberIds, task.contributionLeaderId) }))
     .filter(({ sum }) => sum > 0 && !isContributionSumValid(sum))
 
   // 표 보기: 과제가 행(기본) / 팀원이 행(팀원이 많을 때)
@@ -488,7 +490,7 @@ export default function EvaluationMatrix() {
                       <ResizeHandle {...resizeOf(memberColW, setMemberColW, 120)} />
                     </th>
                     {tasks.map((task) => {
-                      const sum = getTaskContributionSum(contributions, task.id, activeMemberIds)
+                      const sum = getTaskContributionSum(contributions, task.id, activeMemberIds, task.contributionLeaderId)
                       const valid = sum === 0 || isContributionSumValid(sum)
                       const delta = sum - 100
                       const sumLabel = sum === 0 ? '0%' : valid ? '100%' : `${delta > 0 ? '+' : ''}${delta.toFixed(0)}%`
@@ -501,9 +503,10 @@ export default function EvaluationMatrix() {
                             task,
                             <span
                               className={`ml-auto shrink-0 text-xs font-semibold ${valid ? 'text-success' : 'text-danger'}`}
-                              title={valid ? '기여도 합계 100%' : `100% 기준 ${sumLabel} (${delta > 0 ? '초과' : '부족'})`}
+                              title={(valid ? '기여도 합계 100%' : `100% 기준 ${sumLabel} (${delta > 0 ? '초과' : '부족'})`) + (inactiveLeaderShare(task) ? ` · ${inactiveLeaderShare(task)}` : '')}
                             >
                               {sumLabel}
+                              {inactiveLeaderShare(task) && <span className="block whitespace-nowrap text-[10px] font-normal text-label-3">{inactiveLeaderShare(task)}</span>}
                             </span>,
                           )}
                           <ResizeHandle {...resizeOf(taskBlockW, setTaskBlockW, 200)} />
@@ -589,7 +592,7 @@ export default function EvaluationMatrix() {
               </thead>
               <tbody>
                 {tasks.map((task) => {
-                  const sum = getTaskContributionSum(contributions, task.id, activeMemberIds)
+                  const sum = getTaskContributionSum(contributions, task.id, activeMemberIds, task.contributionLeaderId)
                   const valid = sum === 0 || isContributionSumValid(sum)
                   const delta = sum - 100
                   const sumLabel = sum === 0 ? '0%' : valid ? '100%' : `${delta > 0 ? '+' : ''}${delta.toFixed(0)}%`
@@ -602,9 +605,10 @@ export default function EvaluationMatrix() {
                       <td
                         className={`sticky z-10 border-l border-separator bg-white px-3 py-3 font-semibold ${valid ? 'text-success' : 'text-danger'}`}
                         style={{ left: taskWidth }}
-                        title={valid ? '기여도 합계 100%' : `100% 기준 ${sumLabel} (${delta > 0 ? '초과' : '부족'})`}
+                        title={(valid ? '기여도 합계 100%' : `100% 기준 ${sumLabel} (${delta > 0 ? '초과' : '부족'})`) + (inactiveLeaderShare(task) ? ` · ${inactiveLeaderShare(task)}` : '')}
                       >
                         {sumLabel}
+                              {inactiveLeaderShare(task) && <span className="block whitespace-nowrap text-[10px] font-normal text-label-3">{inactiveLeaderShare(task)}</span>}
                       </td>
                       {activeMembers.map((member) => {
                         return (

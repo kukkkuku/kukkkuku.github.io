@@ -145,9 +145,10 @@ export function getTaskContributionSum(
   contributions: Contribution[],
   taskId: string,
   activeMemberIds?: Set<string>,
+  contributionLeaderId?: string,
 ): number {
   return contributions
-    .filter((c) => c.taskId === taskId && (!activeMemberIds || activeMemberIds.has(c.memberId)))
+    .filter((c) => c.taskId === taskId && (!activeMemberIds || activeMemberIds.has(c.memberId) || c.memberId === contributionLeaderId))
     .reduce((sum, c) => sum + c.contributionPercent, 0)
 }
 

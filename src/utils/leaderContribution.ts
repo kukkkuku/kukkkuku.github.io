@@ -4,16 +4,16 @@ import type { TeamMember } from '../types'
 import type { AppState, Contribution } from '../types'
 
 export function registeredTeamLeader(members: TeamMember[], teamName: string, users: AccessUser[] = []): TeamMember | null {
-  const active = members.filter(m => m.active && (!teamName || !m.team || sameTeam(m.team, teamName)))
-  const explicit = active.filter(m => /팀장|^leader$/i.test(m.role.replace(/\s/g,'')))
+  const registered = members.filter(m => !teamName || !m.team || sameTeam(m.team, teamName))
+  const explicit = registered.filter(m => /팀장|^leader$/i.test(m.role.replace(/\s/g,'')))
   if (explicit.length === 1) return explicit[0]
   const roster = users.filter(u => u.role !== 'member' && !!teamName && sameTeam(u.team, teamName))
-  const matched = active.filter(m => roster.some(u => m.email ? m.email.trim().toLowerCase() === u.email.trim().toLowerCase() : m.name.trim() === u.name.trim()))
+  const matched = registered.filter(m => roster.some(u => m.email ? m.email.trim().toLowerCase() === u.email.trim().toLowerCase() : m.name.trim() === u.name.trim()))
   return matched.length === 1 ? matched[0] : null
 }
 
 export function applyLeaderContribution(state: AppState, memberId: string, percent: number): AppState {
-  if (!Number.isFinite(percent) || percent < 0 || percent > 100 || !state.members.some(m => m.id === memberId && m.active)) return state
+  if (!Number.isFinite(percent) || percent < 0 || percent > 100 || !state.members.some(m => m.id === memberId)) return state
   percent = Math.round(percent*100)/100
   const active = new Set(state.members.filter(m => m.active).map(m => m.id))
   let contributions = state.contributions
