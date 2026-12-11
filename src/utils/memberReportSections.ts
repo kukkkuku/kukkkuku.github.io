@@ -1,3 +1,4 @@
+import { appraisalCalendar, simulationAppraisalView } from './appraisalSeparation'
 import type { AppState, Criteria, Contribution, Task, TeamMember, TeamProfile } from '../types'
 import type { ReportSection } from './pdfReport'
 import { calcMemberResults, calcPersonalGradeFactor, calcTaskScore, contributionMembersForTask, explainMemberScore, getEffectiveContributionPercent, IMPORTANCE_SCORE, PERFORMANCE_SCORE, blendByWeight, WORKLOAD_FACTOR } from './calculations'
@@ -73,19 +74,22 @@ export function growthSections(context: ReportGrowthContext | undefined, members
   for (const m of members.filter(m => m.active && (!memberId || m.id === memberId))) {
     const records = profile.hrAppraisals.filter(r => r.memberId === m.id).sort((a,b)=>a.year-b.year)
     const pc = findPromotionCriteria(m.level,profile.promotionCriteria)
-    if (!pc || !records.some(r=>r.firstHalfGrade || r.secondHalfGrade || r.competencyGrade)) continue
+    const assumptions=(profile.simulationAppraisals ?? []).filter(r=>r.memberId===m.id)
+    if (!pc || ![...records,...assumptions].some(r=>r.firstHalfGrade || r.secondHalfGrade || r.competencyGrade)) continue
     const tenure = calcYearsSince(m.currentLevelSince)
     const reviewYear = Number(m.promotionReviewDate?.split('-')[0]) || resolveReviewYear(null,pc,tenure)
     const ready = calcPromotionReadiness(m.level,records,profile.promotionCriteria,profile.gradeScores,auxScoreSum(m.auxScores),tenure)!
-    const projected = calcProjectedPromotionScore(records,profile.gradeScores,pc,reviewYear,auxScoreSum(m.auxScores),reviewKindOf(m.promotionReviewDate))
+    const projection=simulationAppraisalView(profile).filter(r=>r.memberId===m.id)
+    const projected = calcProjectedPromotionScore(projection,profile.gradeScores,pc,reviewYear,auxScoreSum(m.auxScores),reviewKindOf(m.promotionReviewDate),records)
     const row = results.find(r=>r.member.id===m.id)
     const competency = records.find(r=>r.year===evaluationYear)?.competencyGrade
     const rows: ReportSection['rows'] = []
-    if (row || competency) rows.push(['현재 평가',[row ? `업적 ${row.cumulativeScore.toFixed(1)}점 · ${row.grade ?? '미산정'}` : '',competency ? `역량 ${competency}` : ''].filter(Boolean).join(' / ')])
+    if (row || competency) rows.push([evaluationYear>appraisalCalendar().year?'평가 가정':'현재 평가',[row ? `업적 ${row.cumulativeScore.toFixed(1)}점 · ${row.grade ?? '미산정'}` : '',competency ? `역량 ${competency}` : ''].filter(Boolean).join(' / ')])
     const hi = rows.length
     rows.push(['승진점수',`현재 ${ready.weightedScore.toFixed(1)} → 예상 ${projected.projectedTotal.toFixed(1)} / 기준 ${pc.requiredScore.toFixed(1)}점`])
     rows.push(['점수 기준',projected.projectedGap < 0 ? `${Math.abs(projected.projectedGap).toFixed(1)}점 부족 예상` : '기준 점수 충족 예상'])
-    rows.push(['추정 근거','면담·성장 화면과 같은 인사평가 이력·승진 기준 사용. 연도 기록이 없는 해는 입력된 이력의 평균으로 추정합니다.'])
+    if(assumptions.length) rows.push(['가정 입력',assumptions.map(r=>`${r.year}년 업적(상) ${r.firstHalfGrade||'-'} · 업적(하) ${r.secondHalfGrade||'-'} · 역량 ${r.competencyGrade||'-'}`).join('\n')])
+    rows.push(['추정 근거','면담·성장 화면과 같은 인사평가 이력·승진 기준 사용. 가정값은 예상 점수에만 적용하며, 연도 기록이 없는 해는 실제 이력의 평균으로 추정합니다.'])
     sections.push({title:m.name,headerDetail:`${m.level} → ${pc.toLevel} · ${m.promotionReviewDate ? '심사 예정 '+m.promotionReviewDate : '예상 심사 '+reviewYear+'년'}`,layout:'description',columns:[],rows,highlightRows:[hi],keepHeadingWithRows:true})
   }
   return sections.length ? [{title:'팀원별 성과·성장 시뮬레이션',columns:[],rows:[],layout:'heading'},...sections] : []

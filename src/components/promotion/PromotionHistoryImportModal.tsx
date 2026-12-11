@@ -18,6 +18,7 @@ const AUTO_ADVANCE_DELAY_MS = 900
 interface AppliedSummary {
   memberCount: number
   yearCount: number
+  simulationYearCount: number
   skipped: number
 }
 
@@ -110,7 +111,7 @@ export function PromotionHistoryImportPanel({ initialFile, onApplied, onDismiss 
         <div>
           <h3 className="text-[length:calc(15px*var(--ui-fs,1))] font-semibold text-label">인사평가 이력 엑셀로 가져오기</h3>
           <p className="mt-1 text-[length:calc(14px*var(--ui-fs,1))] text-label-2">
-            승진 시뮬레이션 Excel의 팀원별 연도별 평가등급(업적 상/하, 역량)과 승급심사일, 보조지표를 읽어, 이름이 일치하는 현재 팀원에게 바로 적용합니다.
+            승진 시뮬레이션 Excel의 팀원별 연도별 평가등급(업적 상/하, 역량)과 승급심사일, 보조지표를 읽어, 이름이 일치하는 현재 팀원에게 연결하며 실제 이력과 시뮬레이션 가정은 따로 저장합니다.
           </p>
         </div>
         <IconButton onClick={onDismiss} aria-label="닫기" className="shrink-0">
@@ -201,7 +202,7 @@ export function PromotionHistoryImportPanel({ initialFile, onApplied, onDismiss 
                     <span className="text-[length:calc(14px*var(--ui-fs,1))] text-label-3">매칭 안 됨</span>
                   )}
                 </span>
-                <span className="w-14 shrink-0 text-right text-[length:calc(14px*var(--ui-fs,1))] text-label-3">{sheet.years.length}개 연도</span>
+                <span className="shrink-0 text-right text-[length:calc(14px*var(--ui-fs,1))] text-label-3">실제 {sheet.years.length}년 · 가정 {sheet.simulationYears?.length ?? 0}년</span>
               </li>
             ))}
           </ul>
@@ -228,7 +229,7 @@ export function PromotionHistoryImportPanel({ initialFile, onApplied, onDismiss 
 
           {applied && (
             <p className="mt-3 rounded-card bg-success/10 px-3 py-2.5 text-[length:calc(14px*var(--ui-fs,1))] text-success">
-              {applied.memberCount}명, {applied.yearCount}개 연도 기록을 적용했습니다.
+              {applied.memberCount}명 · 실제 이력 {applied.yearCount}개 연도 · 시뮬레이션 가정 {applied.simulationYearCount}개 연도를 분리해 적용했습니다.
               {applied.skipped > 0 && ` (매칭 안 된 ${applied.skipped}명은 건너뜀)`}
             </p>
           )}

@@ -1,3 +1,4 @@
+import { simulationAppraisalView } from '../../utils/appraisalSeparation'
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { ChevronDown, FoldHorizontal, Info, Plus, X } from 'lucide-react'
 import { useAppState } from '../../state/AppContext'
@@ -517,6 +518,7 @@ export default function MemberGrowthDetail({ memberId, prepRequest }: MemberGrow
   const cardYear = currentWorkspace?.evaluationYear ?? new Date().getFullYear()
 
   const appraisals = profile.hrAppraisals.filter((r) => r.memberId === memberId).sort((a, b) => a.year - b.year)
+  const projectionAppraisals=simulationAppraisalView(profile).filter(r=>r.memberId===memberId)
   const levelTenureYears = calcYearsSince(member.currentLevelSince)
   const readiness = calcPromotionReadiness(
     member.level,
@@ -548,12 +550,13 @@ export default function MemberGrowthDetail({ memberId, prepRequest }: MemberGrow
 
   const projectedTotal = promotionCriteria
     ? calcProjectedPromotionScore(
-        appraisals,
+        projectionAppraisals,
         profile.gradeScores,
         promotionCriteria,
         reviewYear,
         auxScoreSum(member.auxScores),
         reviewKindOf(member.promotionReviewDate),
+        appraisals,
       ).projectedTotal
     : 0
   const simDelta = Math.round((projectedTotal - currentWeightedScore) * 10) / 10

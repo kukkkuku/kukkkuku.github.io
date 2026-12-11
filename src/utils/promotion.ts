@@ -196,6 +196,7 @@ export function yearScoreParts(
   gradeScores: Record<EvaluationGrade, number>,
   year: number,
   halfOnly: boolean,
+  baselineRecords: HRAppraisalRecord[] = records,
 ): { ach: number; comp: number; predicted: boolean } {
   const r = records.find((x) => x.year === year)
   if (r) {
@@ -203,7 +204,7 @@ export function yearScoreParts(
     if (halfOnly) return { ach: first, comp: 0, predicted: false }
     return { ach: first + gradeScore(r.secondHalfGrade, gradeScores), comp: gradeScore(r.competencyGrade, gradeScores) * 2, predicted: false }
   }
-  const avg = averageParts(records, gradeScores)
+  const avg = averageParts(baselineRecords, gradeScores)
   return halfOnly ? { ach: avg.half, comp: 0, predicted: true } : { ach: avg.half * 2, comp: avg.comp, predicted: true }
 }
 
@@ -216,13 +217,14 @@ export function calcAnchoredWeightedScore(
   anchorYear: number,
   auxScore = 0,
   kind: ReviewKind = 'regular',
+  baselineRecords: HRAppraisalRecord[] = records,
 ): number {
   const weights = YEAR_WEIGHTS_BY_TENURE[tenureYears] ?? YEAR_WEIGHTS_BY_TENURE[5]
   let weighted = 0
   reviewWindow(anchorYear, kind).forEach(({ year, halfOnly }, i) => {
     const w = weights[i] ?? 0
     if (!w) return
-    const p = yearScoreParts(records, gradeScores, year, halfOnly)
+    const p = yearScoreParts(records, gradeScores, year, halfOnly, baselineRecords)
     weighted += w * (p.ach + p.comp)
   })
   return weighted + auxScore
@@ -236,8 +238,9 @@ export function calcProjectedPromotionScore(
   reviewYear: number,
   auxScore = 0,
   kind: ReviewKind = 'regular',
+  baselineRecords: HRAppraisalRecord[] = records,
 ): { projectedTotal: number; projectedEligible: boolean; projectedGap: number } {
-  const projectedTotal = Math.round(calcAnchoredWeightedScore(records, gradeScores, criteria.tenureYears, reviewYear, auxScore, kind) * 10) / 10
+  const projectedTotal = Math.round(calcAnchoredWeightedScore(records, gradeScores, criteria.tenureYears, reviewYear, auxScore, kind, baselineRecords) * 10) / 10
   const projectedEligible = projectedTotal >= criteria.requiredScore
   const projectedGap = Math.round((projectedTotal - criteria.requiredScore) * 10) / 10
   return { projectedTotal, projectedEligible, projectedGap }

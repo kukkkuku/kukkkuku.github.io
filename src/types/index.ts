@@ -387,6 +387,8 @@ export interface PersonalNote {
 // 특정 평가기간에 종속되지 않는 데이터라 팀 이름 단위로 별도 보관한다.
 export interface TeamProfile {
   hrAppraisals: HRAppraisalRecord[]
+  simulationAppraisals?: HRAppraisalRecord[] // Simulation assumptions: actual history never consumes these
+  appraisalSeparationBackup?: HRAppraisalRecord[] // legacy original snapshot, never used for scoring
   promotionCriteria: PromotionCriteriaRow[]
   gradeScores: Record<EvaluationGrade, number>
   personalNotes: PersonalNote[]

@@ -1,3 +1,4 @@
+import { APPRAISAL_FIELDS, isFutureAppraisalField } from './appraisalSeparation'
 import * as XLSX from 'xlsx'
 import type { EvaluationGrade, Level, TeamMember } from '../types'
 
@@ -22,6 +23,7 @@ export interface ParsedEmployeeSheet {
   promotionReviewDate: string | null
   currentLevel: Level | null
   years: ParsedAppraisalYear[]
+  simulationYears?: ParsedAppraisalYear[]
   auxScores: ParsedAuxScores | null
 }
 
@@ -114,12 +116,7 @@ function readAuxScores(ws: XLSX.WorkSheet, positionRow: number, rewardRow: numbe
   return hasAny ? scores : null
 }
 
-// 시트마다 "평가등급" 표가 두 곳에 있다: 상단 고정 블록(2행=연도헤더,
-// 3~5행=업적상/업적하/역량, 항상 최근 5개년 고정폭)과, 하단 "육성 시뮬레이션"
-// 블록(26행=연도헤더, 27~29행=업적상/업적하/역량, 팀원 개인의 승급심사예정일
-// 기준으로 연도가 앵커링됨). 두 블록은 겹치는 연도는 같은 값을 담고 있지만,
-// 하단 블록에만 더 최신 연도(예: 승급심사예정일에 가까운 해)가 추가로 들어있는
-// 경우가 많다 — 상단만 읽으면 그 최신 연도가 통째로 누락된다.
+// 상단 실제 이력과 하단 육성 가정을 별도로 읽는다. 겹치는 가정은 실제 이력을 덮어쓰지 않는다.
 function readYearBlock(ws: XLSX.WorkSheet, headerRow: number, firstRow: number, secondRow: number, competencyRow: number): ParsedAppraisalYear[] {
   const years: ParsedAppraisalYear[] = []
   for (const col of YEAR_COLS) {
@@ -133,6 +130,26 @@ function readYearBlock(ws: XLSX.WorkSheet, headerRow: number, firstRow: number, 
     years.push({ year, firstHalfGrade, secondHalfGrade, competencyGrade })
   }
   return years
+}
+
+export function splitImportedAppraisals(sheet: ParsedEmployeeSheet): ParsedEmployeeSheet {
+  const years: ParsedAppraisalYear[]=[]
+  const sims=new Map<number,ParsedAppraisalYear>()
+  for (const row of sheet.years) {
+    const actual={...row}, future={...row}
+    for(const key of APPRAISAL_FIELDS) {
+      if(isFutureAppraisalField(row.year,key)) actual[key]=''
+      else future[key]=''
+    }
+    if(APPRAISAL_FIELDS.some(key=>!!actual[key])) years.push(actual)
+    if(APPRAISAL_FIELDS.some(key=>!!future[key])) sims.set(row.year,future)
+  }
+  for(const row of sheet.simulationYears ?? []) {
+    const merged=sims.get(row.year) ?? {year:row.year,firstHalfGrade:'',secondHalfGrade:'',competencyGrade:''}
+    for(const key of APPRAISAL_FIELDS) if(row[key]) merged[key]=row[key]
+    sims.set(row.year,merged)
+  }
+  return {...sheet,years,simulationYears:[...sims.values()].sort((a,b)=>a.year-b.year)}
 }
 
 export function parsePromotionHistoryWorkbook(buffer: ArrayBuffer): ParsedEmployeeSheet[] {
@@ -156,8 +173,11 @@ export function parsePromotionHistoryWorkbook(buffer: ArrayBuffer): ParsedEmploy
 
     const byYear = new Map<number, ParsedAppraisalYear>()
     for (const y of readYearBlock(ws, 2, 3, 4, 5)) byYear.set(y.year, y)
-    for (const y of readYearBlock(ws, 26, 27, 28, 29)) byYear.set(y.year, y)
     const years = Array.from(byYear.values()).sort((a, b) => a.year - b.year)
+    const simulationYears = readYearBlock(ws,26,27,28,29).map(y=>{
+      const actual=byYear.get(y.year)
+      return {...y,...Object.fromEntries(APPRAISAL_FIELDS.map(key=>[key,actual?.[key]===y[key] ? '' : y[key]]))}
+    }).filter(y=>APPRAISAL_FIELDS.some(key=>!!y[key]))
 
     // 보조지표도 상단(현재)/하단(육성 시뮬레이션) 두 블록에 각각 있을 수 있다.
     // 우리 앱은 보조지표를 팀원당 하나로 통합해서 쓰므로, 값이 있는 쪽을 쓴다
@@ -167,13 +187,13 @@ export function parsePromotionHistoryWorkbook(buffer: ArrayBuffer): ParsedEmploy
     // B3에 우연히 글자가 있어도(안내/설명용 시트 등) 그 외 신호가 전부
     // 비어 있으면 실제 팀원 시트가 아니다 -- 미리보기에 이상한 이름의
     // 빈 행이 섞여 나오는 걸 막는다.
-    if (years.length === 0 && !hireDate && !promotionReviewDate && !currentLevel && !auxScores) continue
+    if (years.length === 0 && simulationYears.length === 0 && !hireDate && !promotionReviewDate && !currentLevel && !auxScores) continue
 
-    results.push({ sheetName, name, hireDate, promotionReviewDate, currentLevel, years, auxScores })
+    results.push({ sheetName, name, hireDate, promotionReviewDate, currentLevel, years, simulationYears, auxScores })
   }
 
   results.push(...parseFlatPerformanceWorkbook(buffer))
-  return results
+  return results.map(splitImportedAppraisals)
 }
 
 // 이름이 정확히 일치하는 기존 팀원에만 연결한다 — 새 팀원을 임의로 만들지 않는다.

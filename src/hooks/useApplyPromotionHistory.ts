@@ -8,6 +8,7 @@ import type { PromotionImportMatch } from '../utils/promotionImport'
 export interface PromotionHistoryApplyResult {
   memberCount: number
   yearCount: number
+  simulationYearCount: number
   // 이름이 아예 안 맞거나(후보 0명) 동명이인인데 아직 안 고른 행 수.
   skipped: number
 }
@@ -33,7 +34,7 @@ export function resolveMatchedMember(
 // 일괄 업로드)가 똑같은 로직을 써야 해서 컴포넌트 밖으로 뺐다.
 export function useApplyPromotionHistory() {
   const { dispatch } = useAppState()
-  const { profile, upsertAppraisal } = useTeamProfile()
+  const { profile, upsertAppraisal, upsertSimulationAppraisal } = useTeamProfile()
 
   return useCallback(
     (
@@ -43,6 +44,7 @@ export function useApplyPromotionHistory() {
     ): PromotionHistoryApplyResult => {
       let memberCount = 0
       let yearCount = 0
+      let simulationYearCount = 0
 
       matches.forEach((match, index) => {
         const member = resolveMatchedMember(match, index, picks)
@@ -57,8 +59,14 @@ export function useApplyPromotionHistory() {
             firstHalfGrade: y.firstHalfGrade,
             secondHalfGrade: y.secondHalfGrade,
             competencyGrade: y.competencyGrade,
+            achievementOverrides: { ...(y.firstHalfGrade ? { firstHalfGrade: true } : {}), ...(y.secondHalfGrade ? { secondHalfGrade: true } : {}) },
           })
           yearCount += 1
+        }
+        for(const y of match.sheet.simulationYears ?? []) {
+          const existing=profile.simulationAppraisals?.find(r=>r.memberId===member.id && r.year===y.year)
+          upsertSimulationAppraisal({id:existing?.id ?? uuidv4(),memberId:member.id,year:y.year,firstHalfGrade:y.firstHalfGrade,secondHalfGrade:y.secondHalfGrade,competencyGrade:y.competencyGrade})
+          simulationYearCount++
         }
         if (applyHireDate) {
           const patch: Partial<TeamMember> = {}
@@ -71,8 +79,8 @@ export function useApplyPromotionHistory() {
         }
       })
 
-      return { memberCount, yearCount, skipped: matches.length - memberCount }
+      return { memberCount, yearCount, simulationYearCount, skipped: matches.length - memberCount }
     },
-    [dispatch, profile, upsertAppraisal],
+    [dispatch, profile, upsertAppraisal, upsertSimulationAppraisal],
   )
 }

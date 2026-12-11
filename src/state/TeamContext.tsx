@@ -1,3 +1,4 @@
+import { normalizeAppraisalProfile, separateAppraisalRecords } from '../utils/appraisalSeparation'
 import { useOptionalAppState } from './AppContext'
 import { useWorkspaces } from './WorkspaceContext'
 import { syncEvaluationAppraisals } from '../utils/appraisalSync'
@@ -10,6 +11,7 @@ import { teamProfileKey } from '../utils/storageKeys'
 function defaultProfile(): TeamProfile {
   return {
     hrAppraisals: [],
+    simulationAppraisals: [],
     promotionCriteria: DEFAULT_PROMOTION_CRITERIA,
     gradeScores: { ...DEFAULT_GRADE_SCORES },
     personalNotes: [],
@@ -21,7 +23,8 @@ function loadProfile(teamName: string): TeamProfile {
     const raw = localStorage.getItem(teamProfileKey(teamName))
     if (raw) {
       const parsed = JSON.parse(raw)
-      return {
+      return normalizeAppraisalProfile({
+        ...parsed,
         hrAppraisals: Array.isArray(parsed.hrAppraisals) ? parsed.hrAppraisals : [],
         promotionCriteria:
           Array.isArray(parsed.promotionCriteria) && parsed.promotionCriteria.length > 0
@@ -32,7 +35,8 @@ function loadProfile(teamName: string): TeamProfile {
             ? { ...DEFAULT_GRADE_SCORES, ...parsed.gradeScores }
             : { ...DEFAULT_GRADE_SCORES },
         personalNotes: Array.isArray(parsed.personalNotes) ? parsed.personalNotes : [],
-      }
+        simulationAppraisals: Array.isArray(parsed.simulationAppraisals) ? parsed.simulationAppraisals : [],
+      })
     }
   } catch {
     // fall through to default
@@ -44,6 +48,8 @@ interface TeamContextValue {
   profile: TeamProfile
   upsertAppraisal: (record: HRAppraisalRecord) => void
   deleteAppraisal: (id: string) => void
+  upsertSimulationAppraisal: (record: HRAppraisalRecord) => void
+  deleteSimulationAppraisal: (id: string) => void
   setPromotionCriteria: (rows: PromotionCriteriaRow[]) => void
   setGradeScores: (scores: Record<EvaluationGrade, number>) => void
   addPersonalNote: (memberId: string, content: string) => void
@@ -84,15 +90,22 @@ export function TeamProvider({ teamName, children }: { teamName: string; childre
     }
   }, [profile])
 
+  function upsertSimulationAppraisal(record: HRAppraisalRecord) {
+    setProfile(p => {
+      const all=p.simulationAppraisals ?? []
+      const existing=all.find(r=>r.id===record.id || (r.memberId===record.memberId && r.year===record.year))
+      return {...p,simulationAppraisals:existing ? all.map(r=>r===existing ? {...record,id:existing.id} : r) : [...all,record]}
+    })
+  }
+  function deleteSimulationAppraisal(id: string) {
+    setProfile(p=>({...p,simulationAppraisals:(p.simulationAppraisals ?? []).filter(r=>r.id!==id)}))
+  }
   function upsertAppraisal(record: HRAppraisalRecord) {
-    setProfile((p) => {
-      const exists = p.hrAppraisals.some((r) => r.id === record.id)
-      return {
-        ...p,
-        hrAppraisals: exists
-          ? p.hrAppraisals.map((r) => (r.id === record.id ? record : r))
-          : [...p.hrAppraisals, record],
-      }
+    setProfile(p=>{
+      const split=separateAppraisalRecords([record],p.simulationAppraisals ?? [])
+      const actual=split.hrAppraisals[0]
+      const exists=p.hrAppraisals.find(r=>r.id===record.id || (r.memberId===record.memberId && r.year===record.year))
+      return {...p,hrAppraisals:actual ? (exists ? p.hrAppraisals.map(r=>r===exists ? {...actual,id:exists.id} : r) : [...p.hrAppraisals,actual]) : p.hrAppraisals.filter(r=>r!==exists),simulationAppraisals:split.simulationAppraisals}
     })
   }
 
@@ -128,6 +141,8 @@ export function TeamProvider({ teamName, children }: { teamName: string; childre
         profile,
         upsertAppraisal,
         deleteAppraisal,
+        upsertSimulationAppraisal,
+        deleteSimulationAppraisal,
         setPromotionCriteria,
         setGradeScores,
         addPersonalNote,
