@@ -48,7 +48,7 @@ export type AppAction =
   | { type: 'UPDATE_MEMBER'; payload: TeamMember }
   | { type: 'DELETE_MEMBER'; payload: { id: string } }
   | { type: 'IMPORT_MEMBERS'; payload: TeamMember[] }
-  | { type: 'SET_CONTRIBUTION_PERCENT'; payload: { taskId: string; memberId: string; contributionPercent: number } }
+  | { type: 'SET_CONTRIBUTION_PERCENT'; payload: { taskId: string; memberId: string; contributionPercent: number; includeInactiveLeader?: boolean } }
   | { type: 'SET_CONTRIBUTION_GRADE'; payload: { taskId: string; memberId: string; personalPerformanceGrade: PerformanceGrade } }
   | { type: 'SET_CONTRIBUTION_NOTE'; payload: { taskId: string; memberId: string; personalGradeNote: string } }
   | { type: 'SET_CRITERIA'; payload: Partial<Criteria> }
@@ -445,7 +445,9 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 
     case 'SET_CONTRIBUTION_PERCENT': {
       const { taskId, memberId, contributionPercent } = action.payload
-      return { ...state, contributions: upsertContribution(state.contributions, taskId, memberId, { contributionPercent, isAutoDistributed: false }) }
+      return { ...state,
+        tasks: action.payload.includeInactiveLeader ? state.tasks.map(t => t.id === taskId ? {...t, contributionLeaderId: memberId} : t) : state.tasks,
+        contributions: upsertContribution(state.contributions, taskId, memberId, { contributionPercent, isAutoDistributed: false }) }
     }
 
     case 'SET_CONTRIBUTION_GRADE': {

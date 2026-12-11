@@ -1,5 +1,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAppState } from '../state/AppContext'
+import { useWorkspaces } from '../state/WorkspaceContext'
+import { useAccessData } from '../hooks/useAccessData'
+import { registeredTeamLeader } from '../utils/leaderContribution'
 import { useAppMode } from '../state/AppMode'
 import type { Importance, PerformanceGrade } from '../types'
 import { IMPORTANCE_OPTIONS, PERFORMANCE_GRADE_OPTIONS } from '../types'
@@ -154,6 +157,12 @@ export default function EvaluationMatrix() {
     return new Map(Array.from(acc, ([k, v]) => [k, { avg: v.sum / v.count, count: v.count }]))
   }, [state.taskPeerReviews])
   const activeMembers = members.filter((m) => m.active)
+  const { currentWorkspace } = useWorkspaces()
+  const { data: access } = useAccessData()
+  const registeredLeader = registeredTeamLeader(members, currentWorkspace?.teamName ?? '', access?.users)
+  const displayMembers = [...activeMembers, ...members.filter(m => !m.active && (m.id === registeredLeader?.id || tasks.some(t => t.contributionLeaderId === m.id)))]
+  const inactiveCell = 'bg-[#f0f0f2] text-label-2 [&_input]:bg-[#f7f7f8] [&_select]:bg-[#f7f7f8]'
+
   // 개인수행등급은 기준설정에서 켰을 때만 칸을 보여 준다(입력값은 보존).
   const showGrade = criteria.personalGradeWeight > 0
   // 성과등급이 하나도 없으면 점수가 전부 0이라 순위·등급이 의미 없다 -- 그때는 숨긴다.
@@ -195,7 +204,7 @@ export default function EvaluationMatrix() {
     const parsed = value === '' ? 0 : parseFloat(value)
     if (Number.isNaN(parsed)) return
     const clamped = Math.min(100, Math.max(0, parsed))
-    dispatch({ type: 'SET_CONTRIBUTION_PERCENT', payload: { taskId, memberId, contributionPercent: clamped } })
+    dispatch({ type: 'SET_CONTRIBUTION_PERCENT', payload: { taskId, memberId, contributionPercent: clamped, includeInactiveLeader: displayMembers.some(m => m.id === memberId && !m.active) } })
   }
 
   function handleGradeChange(taskId: string, memberId: string, grade: PerformanceGrade) {
@@ -230,6 +239,8 @@ export default function EvaluationMatrix() {
   }
 
   function memberHead(member: (typeof activeMembers)[number], align: 'center' | 'left') {
+    if (!member.active) return <div className={`flex items-center gap-1.5 text-label-2 ${align === 'center' ? 'justify-center' : ''}`}><span>{member.name}</span><span className="rounded-full bg-black/[0.07] px-1.5 py-0.5 text-[10px] font-normal">팀장 · 비활성</span></div>
+
     const resultIdx = memberResults.findIndex((r) => r.member.id === member.id)
     const result = resultIdx >= 0 ? memberResults[resultIdx] : undefined
     const row = align === 'left'
@@ -325,6 +336,7 @@ export default function EvaluationMatrix() {
       <>
         <input
           type="number"
+          aria-label={`${task.name} · ${members.find(m => m.id === memberId)?.name ?? '팀원'} 기여도`}
           min={0}
           max={100}
           step={1}
@@ -407,7 +419,7 @@ export default function EvaluationMatrix() {
   })
   const MEMBER_ROW_COL_W = memberColW
 
-  const memberCount = activeMembers.length
+  const memberCount = displayMembers.length
   const gradeW = showGrade ? GRADE_COL_WIDTH : 0
   const tableWidth = taskWidth + SUM_COL_WIDTH + memberCount * (PCT_COL_WIDTH + gradeW)
   // 과제명·기여도를 제외한 나머지 폭을 팀원 수만큼 균등하게 나누고, 그 안에서
@@ -443,7 +455,7 @@ export default function EvaluationMatrix() {
       />
       <OutOfSyncBanner />
 
-      {tasks.length === 0 || activeMembers.length === 0 ? (
+      {tasks.length === 0 || displayMembers.length === 0 ? (
         <section className="mt-4 rounded-card border border-separator px-6 py-10 text-center" aria-labelledby="evaluation-empty-title">
           <h2 id="evaluation-empty-title" className="text-[length:calc(18px*var(--ui-fs,1))] font-semibold text-label">
             {tasks.length === 0 ? '평가할 과제를 먼저 선택해 주세요' : '평가할 팀원을 먼저 설정해 주세요'}
@@ -506,7 +518,6 @@ export default function EvaluationMatrix() {
                               title={(valid ? '기여도 합계 100%' : `100% 기준 ${sumLabel} (${delta > 0 ? '초과' : '부족'})`) + (inactiveLeaderShare(task) ? ` · ${inactiveLeaderShare(task)}` : '')}
                             >
                               {sumLabel}
-                              {inactiveLeaderShare(task) && <span className="block whitespace-nowrap text-[10px] font-normal text-label-3">{inactiveLeaderShare(task)}</span>}
                             </span>,
                           )}
                           <ResizeHandle {...resizeOf(taskBlockW, setTaskBlockW, 200)} />
@@ -526,13 +537,13 @@ export default function EvaluationMatrix() {
                   )}
                 </thead>
                 <tbody>
-                  {activeMembers.map((member) => (
-                    <tr key={member.id} className="border-t border-separator text-label">
-                      <td className="sticky left-0 z-10 bg-white px-4 py-2 font-semibold">{memberHead(member, 'left')}</td>
+                  {displayMembers.map((member) => (
+                    <tr key={member.id} data-inactive-leader={!member.active || undefined} className={`border-t border-separator ${member.active ? 'text-label' : inactiveCell}`}>
+                      <td className={`sticky left-0 z-10 px-4 py-2 font-semibold ${member.active ? 'bg-white' : inactiveCell}`}>{memberHead(member, 'left')}</td>
                       {tasks.map((task) => (
                         <Fragment key={task.id}>
-                          <td className="border-l border-separator px-3 py-2">{percentCell(task, member.id)}</td>
-                          {showGrade && <td className="px-3 py-2">{gradeCell(task, member)}</td>}
+                          <td data-inactive-leader={!member.active || undefined} className={`border-l border-separator px-3 py-2 ${member.active ? '' : inactiveCell}`}>{percentCell(task, member.id)}</td>
+                          {showGrade && <td className={`px-3 py-2 ${member.active ? '' : inactiveCell}`}>{gradeCell(task, member)}</td>}
                         </Fragment>
                       ))}
                     </tr>
@@ -546,7 +557,7 @@ export default function EvaluationMatrix() {
               <colgroup>
                 <col style={{ width: taskWidth }} />
                 <col style={{ width: SUM_COL_WIDTH }} />
-                {activeMembers.map((member) => (
+                {displayMembers.map((member) => (
                   <Fragment key={member.id}>
                     <col style={{ width: pctColWidth }} />
                     {showGrade && <col style={{ width: gradeColWidth }} />}
@@ -571,9 +582,9 @@ export default function EvaluationMatrix() {
                   >
                     기여도
                   </th>
-                  {activeMembers.map((member) => {
+                  {displayMembers.map((member) => {
                     return (
-                      <th key={member.id} colSpan={showGrade ? 2 : 1} className="whitespace-nowrap border-b border-l border-separator px-2 py-2 text-center font-semibold">
+                      <th key={member.id} data-inactive-leader={!member.active || undefined} colSpan={showGrade ? 2 : 1} className={`whitespace-nowrap border-b border-l border-separator px-2 py-2 text-center font-semibold ${member.active ? '' : inactiveCell}`}>
                         {memberHead(member, 'center')}
                       </th>
                     )
@@ -581,10 +592,10 @@ export default function EvaluationMatrix() {
                 </tr>
                 {showGrade && (
                   <tr>
-                    {activeMembers.map((member) => (
+                    {displayMembers.map((member) => (
                       <Fragment key={member.id}>
-                        <th className="border-l border-separator px-3 py-2 text-center text-xs font-medium">기여도(%)</th>
-                        <th className="px-3 py-2 text-center text-xs font-medium">개인수행등급</th>
+                        <th className={`border-l border-separator px-3 py-2 text-center text-xs font-medium ${member.active ? '' : inactiveCell}`}>기여도(%)</th>
+                        <th className={`px-3 py-2 text-center text-xs font-medium ${member.active ? '' : inactiveCell}`}>개인수행등급</th>
                       </Fragment>
                     ))}
                   </tr>
@@ -608,13 +619,12 @@ export default function EvaluationMatrix() {
                         title={(valid ? '기여도 합계 100%' : `100% 기준 ${sumLabel} (${delta > 0 ? '초과' : '부족'})`) + (inactiveLeaderShare(task) ? ` · ${inactiveLeaderShare(task)}` : '')}
                       >
                         {sumLabel}
-                              {inactiveLeaderShare(task) && <span className="block whitespace-nowrap text-[10px] font-normal text-label-3">{inactiveLeaderShare(task)}</span>}
                       </td>
-                      {activeMembers.map((member) => {
+                      {displayMembers.map((member) => {
                         return (
                           <Fragment key={member.id}>
-                            <td className="border-l border-separator px-3 py-2">{percentCell(task, member.id)}</td>
-                            {showGrade && <td className="px-3 py-2">{gradeCell(task, member)}</td>}
+                            <td data-inactive-leader={!member.active || undefined} className={`border-l border-separator px-3 py-2 ${member.active ? '' : inactiveCell}`}>{percentCell(task, member.id)}</td>
+                            {showGrade && <td className={`px-3 py-2 ${member.active ? '' : inactiveCell}`}>{gradeCell(task, member)}</td>}
                           </Fragment>
                         )
                       })}
