@@ -1,3 +1,4 @@
+import { buildReportHtml, downloadReportHtml, openReportHtml } from './htmlReport'
 import { groupedTaskSections, reviewSections, growthSections, resultSummarySection, type ReportPeerDetails, type ReportGrowthContext } from './memberReportSections'
 import type { PeerInput } from './calculations'
 import JSZip from 'jszip'
@@ -376,4 +377,48 @@ export async function previewMemberResultPdf(
   const url = URL.createObjectURL(blob)
   window.open(url, '_blank')
   setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+
+export function previewResultsHtml(...args: ResultsPdfArgs) {
+  openReportHtml(buildResultsPdfOptions(...args))
+}
+export async function downloadResultsHtml(...args: ResultsPdfArgs) {
+  await downloadReportHtml(buildResultsPdfOptions(...args))
+}
+
+type MemberHtmlArgs = Parameters<typeof buildSingleMemberPdf>
+export async function previewMemberResultHtml(...args: MemberHtmlArgs) {
+  const options = await buildSingleMemberPdf(...args)
+  if (options) openReportHtml(options)
+}
+export async function downloadMemberResultHtml(...args: MemberHtmlArgs) {
+  const options = await buildSingleMemberPdf(...args)
+  if (options) await downloadReportHtml(options)
+}
+
+export async function downloadIndividualResultsHtml(
+  teamName: string, periodName: string, members: TeamMember[], tasks: Task[], contributions: Contribution[], criteria: Criteria,
+  meetingNotes: MeetingNote[] = [], peerReviews: PeerInput[] = [], selectedMemberIds?: string[], peerDetails?: ReportPeerDetails, growthContext?: ReportGrowthContext,
+) {
+  const results = calcMemberResults(members,tasks,contributions,criteria,peerReviews)
+  const zip = new JSZip()
+  for (const row of results.filter(r => !selectedMemberIds || selectedMemberIds.includes(r.member.id))) {
+    const options = await buildSingleMemberPdf(teamName,periodName,row.member,members,tasks,contributions,criteria,meetingNotes,peerReviews,peerDetails,growthContext)
+    if (!options) continue
+    const duplicate = members.filter(m=>m.name===row.member.name).length > 1
+    const name = options.fileName.replace(/\.pdf$/i, `${duplicate ? '_'+row.member.id.slice(0,8) : ''}.html`)
+    zip.file(name,buildReportHtml(options))
+  }
+  await saveBlobLocally(await zip.generateAsync({type:'blob'}),`팀원별_HTML리포트_${new Date().toISOString().slice(0,10)}.zip`)
+}
+
+function taskHtmlOptions(teamName: string,periodName: string,tasks: Task[],criteria: Criteria): Parameters<typeof buildReportHtml>[0] {
+  return {teamName,periodName,title:'과제 리포트',stats:[],sections:groupedTaskSections(tasks,[],[],criteria,new Map()),fileName:`과제리포트_${new Date().toISOString().slice(0,10)}.pdf`}
+}
+export function previewTasksHtml(teamName: string,periodName: string,tasks: Task[],criteria: Criteria) {
+  openReportHtml(taskHtmlOptions(teamName,periodName,tasks,criteria))
+}
+export async function downloadTasksHtml(teamName: string,periodName: string,tasks: Task[],criteria: Criteria) {
+  await downloadReportHtml(taskHtmlOptions(teamName,periodName,tasks,criteria))
 }

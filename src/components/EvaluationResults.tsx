@@ -29,12 +29,13 @@ import {
 import { getMemberPerformanceHistory } from '../utils/memberHistory'
 import { downloadCurrentTasksExcel, downloadIndividualResultReports, downloadResultsReport } from '../utils/excel'
 import {
-  downloadIndividualResultsPdf,
-  downloadMemberResultPdf,
-  downloadResultsPdf,
-  downloadTasksPdf,
-  previewMemberResultPdf,
-  previewResultsPdf,
+  downloadIndividualResultsHtml,
+  downloadMemberResultHtml,
+  downloadResultsHtml,
+  downloadTasksHtml,
+  previewTasksHtml,
+  previewMemberResultHtml,
+  previewResultsHtml,
 } from '../utils/pdfReports'
 import { colorForIndex, pastelForIndex, pastelTextForIndex } from '../utils/memberColors'
 import { IMPORTANCE_COLORS } from '../utils/badgeColors'
@@ -74,14 +75,15 @@ const KEY_IMPORTANCE = new Set(['과제', '중점', '핵심'])
 
 const quoted = (name: string) => `「${name.length > 22 ? `${name.slice(0, 22)}…` : name}」`
 
-// 리포트 세 가지를 한 단추에서 고른다(미리보기 · PDF · 엑셀).
+// HTML을 먼저 열어 항목을 고르고 PDF로 저장한다.
 function ReportMenu({
   items,
 }: {
-  items: { key: string; label: string; desc: string; disabled?: boolean; preview?: () => void | Promise<void>; pdf: () => void | Promise<void>; excel: () => void | Promise<void> }[]
+  items: { key: string; label: string; desc: string; disabled?: boolean; preview?: () => void | Promise<void>; html: () => void | Promise<void>; excel: () => void | Promise<void> }[]
 }) {
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
+  const [reportError, setReportError] = useState('')
   const rootRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!open) return
@@ -93,8 +95,11 @@ function ReportMenu({
   }, [open])
   async function run(id: string, fn: () => void | Promise<void>) {
     setBusy(id)
+    setReportError('')
     try {
       await fn()
+    } catch (error) {
+      setReportError(error instanceof Error ? error.message : '리포트를 만들지 못했습니다. 다시 시도해 주세요.')
     } finally {
       setBusy(null)
     }
@@ -103,10 +108,12 @@ function ReportMenu({
   return (
     <div ref={rootRef} className="relative shrink-0">
       <Button variant="primary" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-        <Download {...ic} /> 리포트 다운로드 <ChevronDown size={14} />
+        <Download {...ic} /> 리포트 <ChevronDown size={14} />
       </Button>
       {open && (
         <div className="mac-pop absolute right-0 top-full z-30 mt-1.5 w-[330px] p-1.5">
+          <p className="px-2.5 py-2 text-xs text-label-3">HTML에서 항목을 선택한 뒤 PDF로 저장할 수 있습니다.</p>
+          {reportError && <p role="alert" className="px-2.5 py-2 text-xs text-danger">{reportError}</p>}
           {items.map((it) => (
             <div key={it.key} className={`rounded-[8px] px-2.5 py-2 ${it.disabled ? 'opacity-40' : ''}`}>
               <p className="text-[length:calc(14px*var(--ui-fs,1))] font-semibold text-label">{it.label}</p>
@@ -120,11 +127,11 @@ function ReportMenu({
                   <>
                     {it.preview && (
                       <button className={small} disabled={it.disabled} onClick={() => run(`${it.key}-v`, it.preview!)}>
-                        <Eye {...icSm} /> 미리보기
+                        <Eye {...icSm} /> HTML 열기
                       </button>
                     )}
-                    <button className={small} disabled={it.disabled} onClick={() => run(`${it.key}-p`, it.pdf)}>
-                      <Download {...icSm} /> PDF
+                    <button className={small} disabled={it.disabled} onClick={() => run(`${it.key}-h`, it.html)}>
+                      <Download {...icSm} /> HTML
                     </button>
                     <button className={small} disabled={it.disabled} onClick={() => run(`${it.key}-x`, it.excel)}>
                       <Download {...icSm} /> 엑셀
@@ -313,21 +320,21 @@ export default function EvaluationResults() {
       key: 'all',
       label: '통합 결과 리포트',
       desc: '팀 전체 고과 · 점수 · 과제',
-      preview: () => previewResultsPdf(teamName, periodName, members, tasks, contributions, criteria, peerInputs, state, reportGrowth),
-      pdf: () => downloadResultsPdf(teamName, periodName, members, tasks, contributions, criteria, peerInputs, state, reportGrowth),
+      preview: () => previewResultsHtml(teamName, periodName, members, tasks, contributions, criteria, peerInputs, state, reportGrowth),
+      html: () => downloadResultsHtml(teamName, periodName, members, tasks, contributions, criteria, peerInputs, state, reportGrowth),
       excel: () => downloadResultsReport(members, tasks, contributions, criteria, peerInputs, periodsForTeam),
     },
     {
       key: 'member',
       label: selected ? `${selected.member.name} 리포트` : '전체 팀원별 리포트',
-      desc: selected ? '고른 팀원 한 명' : '팀원마다 한 장 -- 칩에서 팀원을 고르면 그 사람만',
+      desc: selected ? '고른 팀원 한 명' : '팀원별 HTML 파일 묶음(ZIP)',
       preview: selected
-        ? () => previewMemberResultPdf(teamName, periodName, selected.member, members, tasks, contributions, criteria, meetingNotes, peerInputs, state, reportGrowth)
+        ? () => previewMemberResultHtml(teamName, periodName, selected.member, members, tasks, contributions, criteria, meetingNotes, peerInputs, state, reportGrowth)
         : undefined,
-      pdf: () =>
+      html: () =>
         selected
-          ? downloadMemberResultPdf(teamName, periodName, selected.member, members, tasks, contributions, criteria, meetingNotes, peerInputs, state, reportGrowth)
-          : downloadIndividualResultsPdf(teamName, periodName, members, tasks, contributions, criteria, meetingNotes, peerInputs, memberIds, state, reportGrowth),
+          ? downloadMemberResultHtml(teamName, periodName, selected.member, members, tasks, contributions, criteria, meetingNotes, peerInputs, state, reportGrowth)
+          : downloadIndividualResultsHtml(teamName, periodName, members, tasks, contributions, criteria, meetingNotes, peerInputs, memberIds, state, reportGrowth),
       excel: () => downloadIndividualResultReports(members, tasks, contributions, criteria, meetingNotes, peerInputs, memberIds),
     },
     {
@@ -335,7 +342,8 @@ export default function EvaluationResults() {
       label: '과제 리포트',
       desc: '과제 · 성과등급 · 목표 · 성과',
       disabled: tasks.length === 0,
-      pdf: () => downloadTasksPdf(teamName, periodName, tasks, criteria),
+      preview: () => previewTasksHtml(teamName, periodName, tasks, criteria),
+      html: () => downloadTasksHtml(teamName, periodName, tasks, criteria),
       excel: () => downloadCurrentTasksExcel(tasks, criteria),
     },
   ]
@@ -469,7 +477,7 @@ export default function EvaluationResults() {
                       {statusOf(selected.member.id) === 'confirmed' ? '확정 해제' : '되돌리기'}
                     </button>
                   )}
-                  <IconButton onClick={() => previewMemberResultPdf(teamName, periodName, selected.member, members, tasks, contributions, criteria, meetingNotes, peerInputs, state, reportGrowth)} title="리포트 미리보기" aria-label="리포트 미리보기">
+                  <IconButton onClick={() => previewMemberResultHtml(teamName, periodName, selected.member, members, tasks, contributions, criteria, meetingNotes, peerInputs, state, reportGrowth)} title="HTML 리포트 열기" aria-label="HTML 리포트 열기">
                     <Eye {...ic} />
                   </IconButton>
                   <IconButton onClick={() => openMemberDetail(selected.member.id)} title="팀원 상세" aria-label="팀원 상세">

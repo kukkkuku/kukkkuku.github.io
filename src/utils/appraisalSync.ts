@@ -10,7 +10,7 @@ export function syncEvaluationAppraisals(records: HRAppraisalRecord[], state: Ap
   const grades = new Map(results.map(r => [r.member.id, r.grade]))
   let changed = false
   const next = records.map(record => {
-    if (record.year !== workspace.evaluationYear) return record
+    if (record.year !== workspace.evaluationYear || record.achievementOverrides?.[key]) return record
     const grade = grades.get(record.memberId)
     const owned = record.achievementSources?.[key] === workspace.id
     if (!grade && !owned) return record

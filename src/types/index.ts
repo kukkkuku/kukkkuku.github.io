@@ -349,6 +349,7 @@ export interface WorkspaceMeta {
 // 회사 인사평가 결과(업적 상/하반기, 역량평가 등급). 팀 단위로 저장되어 평가기간(워크스페이스)이
 // 바뀌어도 유지된다.
 export interface HRAppraisalRecord {
+  achievementOverrides?: Partial<Record<'firstHalfGrade' | 'secondHalfGrade', boolean>>
   achievementSources?: Partial<Record<'firstHalfGrade' | 'secondHalfGrade', string>>
   id: string
   memberId: string
