@@ -1,3 +1,6 @@
+import { useOptionalAppState } from './AppContext'
+import { useWorkspaces } from './WorkspaceContext'
+import { syncEvaluationAppraisals } from '../utils/appraisalSync'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { v4 as uuidv4 } from 'uuid'
 import type { EvaluationGrade, HRAppraisalRecord, PersonalNote, PersonalNoteColor, PromotionCriteriaRow, TeamProfile } from '../types'
@@ -56,6 +59,15 @@ export function TeamProvider({ teamName, children }: { teamName: string; childre
   const [profile, setProfile] = useState<TeamProfile>(() => loadProfile(teamName))
   // 지금 들고 있는 기록이 어느 팀 것인지 -- 팀 이름이 바뀐 직후 옛 팀 기록을 새 팀 이름에 써 버리지 않게
   const loadedFor = useRef(teamName)
+  const app = useOptionalAppState()
+  const { currentWorkspace } = useWorkspaces()
+  useEffect(() => {
+    if (!app || !currentWorkspace || currentWorkspace.id !== app.workspaceId || currentWorkspace.teamName !== teamName || loadedFor.current !== teamName) return
+    setProfile(p => {
+      const hrAppraisals = syncEvaluationAppraisals(p.hrAppraisals, app.state, currentWorkspace)
+      return hrAppraisals === p.hrAppraisals ? p : { ...p, hrAppraisals }
+    })
+  }, [app?.state, app?.workspaceId, currentWorkspace, teamName, profile.hrAppraisals])
 
   useEffect(() => {
     if (loadedFor.current === teamName) return

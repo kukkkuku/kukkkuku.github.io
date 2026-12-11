@@ -1,3 +1,4 @@
+import { useWorkspaces } from '../../state/WorkspaceContext'
 import { useState } from 'react'
 import YearPicker from '../YearPicker'
 import { v4 as uuidv4 } from 'uuid'
@@ -36,6 +37,7 @@ type AuxKey = (typeof AUX_KEYS)[number]['key']
 // 바로 인풋이 열리는 인라인 편집이다(다른 테이블 메뉴와 같은 방식).
 export default function HRAppraisalHistoryPanel({ member }: { member: TeamMember }) {
   const { dispatch } = useAppState()
+  const { currentWorkspace } = useWorkspaces()
   const { profile, upsertAppraisal, deleteAppraisal } = useTeamProfile()
   const records = profile.hrAppraisals.filter((r) => r.memberId === member.id).sort((a, b) => a.year - b.year)
 
@@ -145,6 +147,7 @@ export default function HRAppraisalHistoryPanel({ member }: { member: TeamMember
                     <td key={key} className="px-1 py-1.5 text-center">
                       <Select
                         aria-label={`${year} ${label}`}
+                        disabled={key !== 'competencyGrade' && !!currentWorkspace && r?.achievementSources?.[key] === currentWorkspace.id}
                         value={r?.[key] ?? ''}
                         onChange={(e) => setGrade(year, key, e.target.value as EvaluationGrade | '')}
                         title={year === halfOnlyYear && key !== 'firstHalfGrade' ? '9월 특별심사에서는 이 해의 상반기 업적만 반영합니다' : undefined}
@@ -159,6 +162,7 @@ export default function HRAppraisalHistoryPanel({ member }: { member: TeamMember
                           </option>
                         ))}
                       </Select>
+                      {key !== 'competencyGrade' && !!currentWorkspace && r?.achievementSources?.[key] === currentWorkspace.id && <span className="block text-xs text-label-3">자동 연계</span>}
                     </td>
                   ))}
                   <td className="px-2 py-1.5 text-right tabular-nums">
