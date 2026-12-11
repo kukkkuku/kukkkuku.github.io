@@ -1,3 +1,4 @@
+import { useTeamProfile } from '../state/TeamContext'
 // 평가결과 -- 다 정한 뒤 확인하고 보고하는 화면.
 //   맨 위: 인사이트 한 줄(전체 = 팀 기준, 팀원을 고르면 그 사람 기준) · 「확인 필요 N건」 · 고과 분포 · 확정
 //   「전체 / 팀원」 칩 → 과제별 성과 표 하나. 팀원을 고르면 표는 그대로 두고 그 사람 몫을 파랗게,
@@ -141,9 +142,11 @@ function ReportMenu({
 
 export default function EvaluationResults() {
   const { state, dispatch } = useAppState()
+  const { profile } = useTeamProfile()
   const { currentWorkspace, workspaces } = useWorkspaces()
   const teamName = currentWorkspace?.teamName ?? ''
   const periodName = currentWorkspace?.periodName ?? ''
+  const reportGrowth = { profile, evaluationYear: currentWorkspace?.evaluationYear ?? new Date().getFullYear() }
   const { openMemberDetail } = useMemberDetail()
   const { tasks, members, contributions, criteria, meetingNotes, evaluationStatus } = state
   const periodsForTeam = useMemo(() => workspaces.filter((w) => w.teamName === teamName), [workspaces, teamName])
@@ -310,8 +313,8 @@ export default function EvaluationResults() {
       key: 'all',
       label: '통합 결과 리포트',
       desc: '팀 전체 고과 · 점수 · 과제',
-      preview: () => previewResultsPdf(teamName, periodName, members, tasks, contributions, criteria, peerInputs, state),
-      pdf: () => downloadResultsPdf(teamName, periodName, members, tasks, contributions, criteria, peerInputs, state),
+      preview: () => previewResultsPdf(teamName, periodName, members, tasks, contributions, criteria, peerInputs, state, reportGrowth),
+      pdf: () => downloadResultsPdf(teamName, periodName, members, tasks, contributions, criteria, peerInputs, state, reportGrowth),
       excel: () => downloadResultsReport(members, tasks, contributions, criteria, peerInputs, periodsForTeam),
     },
     {
@@ -319,12 +322,12 @@ export default function EvaluationResults() {
       label: selected ? `${selected.member.name} 리포트` : '전체 팀원별 리포트',
       desc: selected ? '고른 팀원 한 명' : '팀원마다 한 장 -- 칩에서 팀원을 고르면 그 사람만',
       preview: selected
-        ? () => previewMemberResultPdf(teamName, periodName, selected.member, members, tasks, contributions, criteria, meetingNotes, peerInputs, state)
+        ? () => previewMemberResultPdf(teamName, periodName, selected.member, members, tasks, contributions, criteria, meetingNotes, peerInputs, state, reportGrowth)
         : undefined,
       pdf: () =>
         selected
-          ? downloadMemberResultPdf(teamName, periodName, selected.member, members, tasks, contributions, criteria, meetingNotes, peerInputs, state)
-          : downloadIndividualResultsPdf(teamName, periodName, members, tasks, contributions, criteria, meetingNotes, peerInputs, memberIds, state),
+          ? downloadMemberResultPdf(teamName, periodName, selected.member, members, tasks, contributions, criteria, meetingNotes, peerInputs, state, reportGrowth)
+          : downloadIndividualResultsPdf(teamName, periodName, members, tasks, contributions, criteria, meetingNotes, peerInputs, memberIds, state, reportGrowth),
       excel: () => downloadIndividualResultReports(members, tasks, contributions, criteria, meetingNotes, peerInputs, memberIds),
     },
     {
@@ -466,7 +469,7 @@ export default function EvaluationResults() {
                       {statusOf(selected.member.id) === 'confirmed' ? '확정 해제' : '되돌리기'}
                     </button>
                   )}
-                  <IconButton onClick={() => previewMemberResultPdf(teamName, periodName, selected.member, members, tasks, contributions, criteria, meetingNotes, peerInputs, state)} title="리포트 미리보기" aria-label="리포트 미리보기">
+                  <IconButton onClick={() => previewMemberResultPdf(teamName, periodName, selected.member, members, tasks, contributions, criteria, meetingNotes, peerInputs, state, reportGrowth)} title="리포트 미리보기" aria-label="리포트 미리보기">
                     <Eye {...ic} />
                   </IconButton>
                   <IconButton onClick={() => openMemberDetail(selected.member.id)} title="팀원 상세" aria-label="팀원 상세">

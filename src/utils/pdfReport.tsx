@@ -34,7 +34,11 @@ export interface ReportSection {
   columns: string[]
   // 각 셀은 문자열/숫자, 또는 { text, emphasize }로 강조(오렌지) 표시 가능.
   rows: (string | number | { text: string; emphasize?: boolean; percent?: number; muted?: boolean })[][]
-  layout?: 'description'
+  layout?: 'description' | 'opinions' | 'heading'
+  headerDetail?: string
+  badge?: string
+  highlightRows?: number[]
+  rowDetails?: string[]
   groupId?: string
   keepHeadingWithRows?: boolean
   emptyLabel?: string
@@ -109,14 +113,18 @@ function ReportDocument({ teamName, periodName, title, stats, sections }: Report
         )}
 
         {groups.map((group, gi) => <div key={gi} style={{ display: 'flow-root', ...(group[0].groupId ? { border: `1px solid ${LINE}`, borderRadius: 10, padding: '18px 20px', marginTop: 20, background: '#FAFBFC' } : {}) }} data-report-group data-nosplit={group[0].groupId ? true : undefined}>{group.map((section, si) => (
-          <div key={si} data-nosplit={section.keepHeadingWithRows || undefined} style={{ marginTop: group[0].groupId ? (si === 0 ? 0 : 16) : 18 }}>
-            <div data-nosplit={!section.keepHeadingWithRows || undefined} style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+          <div key={si} data-keep-next={section.layout === 'heading' || undefined} data-nosplit={section.keepHeadingWithRows || undefined} style={{ marginTop: group[0].groupId ? (si === 0 ? 0 : 16) : 18 }}>
+            <div data-nosplit={!section.keepHeadingWithRows || undefined} style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
               <h2 style={{ fontSize: group[0].groupId && si > 0 ? 12 : 15, fontWeight: 700, margin: 0, color: group[0].groupId && si === 0 ? ACCENT : INK }}>{section.title}</h2>
               {section.countLabel && <span style={{ fontSize: 12, fontWeight: 700, color: ACCENT }}>{section.countLabel}</span>}
+              {section.headerDetail && <span style={{ fontSize: 11, color: SUBTLE }}>{section.headerDetail}</span>}
+              {section.badge && <strong style={{ marginLeft: 'auto', fontSize: 13 }}>{section.badge}</strong>}
             </div>
-            {section.layout === 'description' ? <div style={{ marginTop: 10 }}>
-              {section.rows.map((row, ri) => <div key={ri} style={{ marginTop: ri === 0 ? 0 : 10, display: 'flex', gap: 12, fontSize: 11.5, lineHeight: 1.65 }}>
-                <span style={{ width: 44, flexShrink: 0, color: SUBTLE, fontWeight: 600 }}><Cell value={row[0]} /></span>
+            {section.layout === 'heading' ? null : section.layout === 'opinions' ? <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 11.5, lineHeight: 1.65 }}>
+              {section.rows.map((row, ri) => <li key={ri} data-nosplit style={{ marginTop: 6, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><Cell value={row[0]} /> <span style={{ fontSize: 10.5, color: SUBTLE }}>(<Cell value={row[1]} />)</span></li>)}
+            </ul> : section.layout === 'description' ? <div style={{ marginTop: 10 }}>
+              {section.rows.map((row, ri) => <div key={ri} style={{ marginTop: ri === 0 ? 0 : 10, display: 'flex', gap: 12, fontSize: 11.5, lineHeight: 1.65, ...(section.highlightRows?.includes(ri) ? {background: '#EDF3FF', padding: '8px 10px', borderRadius: 6} : {}) }}>
+                <span style={{ width: 58, flexShrink: 0, color: SUBTLE, fontWeight: 600 }}><Cell value={row[0]} /></span>
                 <div style={{ flex: 1, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><Cell value={row[1]} /></div>
               </div>)}
             </div> : <table style={{ width: '100%', marginTop: group[0].groupId ? 8 : 12, borderCollapse: 'collapse', fontSize: 11.5 }}>
@@ -129,25 +137,24 @@ function ReportDocument({ teamName, periodName, title, stats, sections }: Report
                   ))}
                 </tr>
               </thead>
-              <tbody>
                 {section.rows.length === 0 ? (
-                  <tr data-nosplit>
+                  <tbody><tr data-nosplit>
                     <td colSpan={section.columns.length} style={{ padding: '18px 10px', textAlign: 'center', color: SUBTLE }}>
                       {section.emptyLabel ?? '데이터가 없습니다.'}
                     </td>
-                  </tr>
+                  </tr></tbody>
                 ) : (
                   section.rows.map((row, ri) => (
-                    <tr key={ri} data-nosplit={!section.keepHeadingWithRows || undefined} style={{ borderBottom: `1px solid ${LINE}` }}>
+                    <tbody key={ri} data-nosplit style={{ borderBottom: `1px solid ${LINE}` }}>
+                    <tr style={{ background: section.highlightRows?.includes(ri) ? '#EDF3FF' : undefined, fontWeight: section.highlightRows?.includes(ri) ? 700 : 400 }}>
                       {row.map((cell, ci) => (
-                        <td key={ci} style={{ padding: '9px 10px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                          <Cell value={cell} />
-                        </td>
+                        <td key={ci} style={{ padding: '9px 10px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><Cell value={cell} /></td>
                       ))}
                     </tr>
+                    {section.rowDetails?.[ri] && <tr><td colSpan={section.columns.length} style={{ padding: '6px 10px 12px', fontSize: 10, lineHeight: 1.6, color: SUBTLE, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{section.rowDetails[ri]}</td></tr>}
+                    </tbody>
                   ))
                 )}
-              </tbody>
             </table>}
           </div>
         ))}</div>)}
@@ -164,6 +171,16 @@ function ReportDocument({ teamName, periodName, title, stats, sections }: Report
 function preventBlockSplits(container: HTMLElement, pageHeightPx: number) {
   const blocks = Array.from(container.querySelectorAll<HTMLElement>('[data-nosplit]'))
   const containerTop = container.getBoundingClientRect().top
+  for (const heading of container.querySelectorAll<HTMLElement>('[data-keep-next]')) {
+    const wrapper = heading.closest<HTMLElement>('[data-report-group]')
+    const next = wrapper?.nextElementSibling as HTMLElement | null
+    if (!next) continue
+    const top = heading.getBoundingClientRect().top - containerTop
+    const height = heading.getBoundingClientRect().height + next.getBoundingClientRect().height + 20
+    if (height < pageHeightPx && Math.floor(top / pageHeightPx) !== Math.floor((top + height - 0.01) / pageHeightPx)) {
+      heading.style.marginTop = `${parseFloat(getComputedStyle(heading).marginTop || '0') + (Math.floor(top / pageHeightPx) + 1) * pageHeightPx - top}px`
+    }
+  }
   for (const el of blocks) {
     const parentGroup = el.parentElement?.closest<HTMLElement>('[data-report-group][data-nosplit]')
     if (parentGroup && parentGroup.getBoundingClientRect().height < pageHeightPx) continue
@@ -177,7 +194,16 @@ function preventBlockSplits(container: HTMLElement, pageHeightPx: number) {
     if (pageIndexTop !== pageIndexBottom) {
       const nextPageStart = (pageIndexTop + 1) * pageHeightPx
       const push = nextPageStart - top
-      el.style.marginTop = `${parseFloat(getComputedStyle(el).marginTop || '0') + push}px`
+      if (el.tagName === 'TBODY') {
+        const spacer = document.createElement('tbody')
+        const cell = spacer.insertRow().insertCell()
+        cell.colSpan = Math.max(1, el.querySelector('tr')?.children.length ?? 1)
+        cell.style.height = `${push}px`
+        cell.style.padding = '0'
+        el.before(spacer)
+      } else {
+        el.style.marginTop = `${parseFloat(getComputedStyle(el).marginTop || '0') + push}px`
+      }
     }
   }
 }
