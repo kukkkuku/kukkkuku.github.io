@@ -60,7 +60,7 @@ export function reviewSections(details: ReportPeerDetails | undefined, members: 
     const rat = summary.find(r => r.member.id === m.id)
     const rank = rat ? 1 + summary.filter(r => r.avgRank! < rat.avgRank!).length : null
     const authors = new Map(received.map(r => [r.key,r.author]))
-    sections.push({title:m.name, countLabel:rank === null ? undefined : `종합순위 ${rank}위`, headerDetail:`평가 ${authors.size}명 · ${[...authors.values()].join(', ')}${rat ? ` · 평균 ${rat.avgRank!.toFixed(1)}위` : ''}`, layout:'opinions', columns:[], rows:received.map(r=>[r.reason.trim() || r.value, [r.author, r.task, r.reason.trim() ? r.value : ''].filter(Boolean).join(' · ')]), keepHeadingWithRows:true})
+    sections.push({title:m.name, countLabel:rank === null ? undefined : `종합순위 ${rank}위`, headerDetail:`평가 ${authors.size}명 · ${[...authors.values()].join(', ')}${rat ? ` · 평균 ${rat.avgRank!.toFixed(1)}위` : ''}`, layout:'opinions', columns:[], rows:received.map(r=>[r.reason.trim() || r.value, r.author]), keepHeadingWithRows:true})
   }
   return sections.length ? [{title:'피어리뷰',columns:[],rows:[],layout:'heading'}, ...sections] : []
 }
