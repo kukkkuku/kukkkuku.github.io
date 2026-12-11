@@ -256,7 +256,7 @@ export default function WorkStage({ onOpenSheetImport }: WorkStageProps) {
   }
   function goalCell(t: Task | undefined) {
     if (!t) return <span className="text-label-3">—</span>
-    return <GoalCell objective={t.objective} achievement={t.achievement} onSave={(objective, achievement) => updateTask({ ...t, objective, achievement })} />
+    return <GoalCell objective={t.objective} achievement={t.achievement} onSave={(objective, achievement) => dispatch({ type: 'UPDATE_TASK_GOALS', payload: { taskId: t.id, objective, achievement } })} />
   }
   // 과제등급(분류)이 안 정해진 단위를 평가 대상으로 켤 때 등급을 묻는다
   // 입력한 내용이 있는 평가과제를 평가 대상에서 뺄 때 확인

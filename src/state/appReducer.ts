@@ -40,6 +40,7 @@ export type AppAction =
   | { type: 'ADD_TASKS_FROM_WORK'; payload: { tasks: Task[]; participants: Record<string, string[]> } }
   | { type: 'ADD_TASK'; payload: Task }
   | { type: 'UPDATE_TASK'; payload: Task }
+  | { type: 'UPDATE_TASK_GOALS'; payload: { taskId: string; objective: string; achievement: string } }
   | { type: 'MERGE_TASKS'; payload: { ids: string[] } }
   | { type: 'SPLIT_TASK'; payload: { id: string; newIds: string[] } }
   | { type: 'DELETE_TASK'; payload: { id: string } }
@@ -290,6 +291,9 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       const tasks = [...state.tasks, action.payload]
       return { ...state, tasks, contributions: syncAutoDistribution(tasks, state.members, state.contributions, state.peerReviews, undefined, state.workBoard.items) }
     }
+
+    case 'UPDATE_TASK_GOALS':
+      return { ...state, tasks: state.tasks.map(t => t.id === action.payload.taskId ? { ...t, objective: action.payload.objective, achievement: action.payload.achievement } : t) }
 
     case 'UPDATE_TASK':
       return { ...state, tasks: state.tasks.map((t) => (t.id === action.payload.id ? action.payload : t)) }
