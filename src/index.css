@@ -276,6 +276,43 @@ body {
   .ds-nav-item-on svg {
     color: var(--nav-on-icon);
   }
+  /* 과제 입력: 업무계획 → 추진현황 → 진척률의 단계 연결 */
+  .ds-task-steps {
+    position: relative;
+  }
+  .ds-task-steps::before {
+    content: '';
+    position: absolute;
+    z-index: 1;
+    left: 24px;
+    top: calc(var(--nav-h, 2.25rem) / 2);
+    bottom: calc(var(--nav-h, 2.25rem) / 2);
+    border-left: 1px dashed rgb(var(--c-label-3) / 0.45);
+    pointer-events: none;
+  }
+  .ds-task-steps-collapsed::before {
+    left: 50%;
+  }
+  .ds-nav-icon {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 17px;
+  }
+  .ds-task-steps .ds-nav-icon {
+    position: relative;
+    z-index: 2;
+    width: 24px;
+    height: 24px;
+    border: 1px solid rgb(var(--c-label-3) / 0.3);
+    border-radius: 50%;
+    background: rgb(var(--c-canvas));
+  }
+  .ds-task-steps .ds-nav-item-on .ds-nav-icon {
+    border-color: currentColor;
+    background: var(--nav-on-bg);
+  }
   .ds-nav-label {
     @apply px-2.5 pb-1 pt-4 font-medium;
     font-size: calc(var(--nav-label-fs, 13px) * var(--ui-fs, 1));

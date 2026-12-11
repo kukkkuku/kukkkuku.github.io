@@ -47,9 +47,9 @@ import { boardViewKey } from '../../utils/progressBoard'
 import { THEMES, onThemeChange, readTheme, setTheme, type ThemeKey } from '../../utils/uiTheme'
 
 const TASK_ITEMS: { key: TaskMenu; label: string; Icon: LucideIcon }[] = [
+  { key: 'report', label: '업무실적·계획', Icon: FileSpreadsheet },
   { key: 'progress', label: '추진현황', Icon: ChartGantt },
   { key: 'rate', label: '진척률', Icon: Gauge },
-  { key: 'report', label: '업무실적·계획', Icon: FileSpreadsheet },
 ]
 export const PERF_ITEMS: { key: PerfStage; label: string; Icon: LucideIcon; also?: PerfStage[] }[] = [
   { key: 'work', label: '과제관리', Icon: LayoutList },
@@ -371,7 +371,7 @@ export default function Sidebar({ perf, collapsed, width, animate = true }: { pe
         title={off ?? (collapsed ? label : undefined)}
         className={`ds-nav-item ${on ? 'ds-nav-item-on' : ''} ${collapsed ? 'justify-center !px-0' : ''} ${off ? 'cursor-default opacity-40 hover:bg-transparent' : ''}`}
       >
-        <Icon size={17} strokeWidth={1.8} className="shrink-0" />
+        <span className="ds-nav-icon"><Icon size={17} strokeWidth={1.8} className="shrink-0" /></span>
         {!collapsed && <span className="min-w-0 flex-1 truncate">{label}</span>}
         {!collapsed && extra}
       </button>
@@ -392,7 +392,7 @@ export default function Sidebar({ perf, collapsed, width, animate = true }: { pe
       <nav className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
 
         {label('과제 입력')}
-        <div className="space-y-0.5">
+        <div className={`ds-task-steps space-y-0.5 ${collapsed ? 'ds-task-steps-collapsed' : ''}`}>
           {TASK_ITEMS.filter(item => item.key !== 'report' || canPerf).map(({ key, label: l, Icon }) =>
             item(key, l, Icon, inTasks && taskMenu === key, () => {
               setTaskMenu(key)
