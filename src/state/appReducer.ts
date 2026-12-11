@@ -48,7 +48,7 @@ export type AppAction =
   | { type: 'UPDATE_MEMBER'; payload: TeamMember }
   | { type: 'DELETE_MEMBER'; payload: { id: string } }
   | { type: 'IMPORT_MEMBERS'; payload: TeamMember[] }
-  | { type: 'SET_CONTRIBUTION_PERCENT'; payload: { taskId: string; memberId: string; contributionPercent: number; includeInactiveLeader?: boolean } }
+  | { type: 'SET_CONTRIBUTION_PERCENT'; payload: { taskId: string; memberId: string; contributionPercent: number; includeInactiveLeader?: boolean; redistributeLeader?: boolean } }
   | { type: 'SET_CONTRIBUTION_GRADE'; payload: { taskId: string; memberId: string; personalPerformanceGrade: PerformanceGrade } }
   | { type: 'SET_CONTRIBUTION_NOTE'; payload: { taskId: string; memberId: string; personalGradeNote: string } }
   | { type: 'SET_CRITERIA'; payload: Partial<Criteria> }
@@ -168,7 +168,7 @@ export function syncAutoDistribution(
   forceTaskIds?: Set<string>,
   workItems: WorkItem[] = [],
 ): Contribution[] {
-  const activeMembers = members.filter((m) => m.active)
+  const activeMembers = members.filter((m) => m.active || m.includeContributionWhenInactive)
   if (activeMembers.length === 0) return contributions
 
   let result = contributions
@@ -445,6 +445,10 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 
     case 'SET_CONTRIBUTION_PERCENT': {
       const { taskId, memberId, contributionPercent } = action.payload
+      if (action.payload.redistributeLeader) {
+        const adjusted=applyLeaderContribution(state,memberId,contributionPercent,[taskId])
+        if(adjusted.contributions!==state.contributions)return adjusted
+      }
       return { ...state,
         tasks: action.payload.includeInactiveLeader ? state.tasks.map(t => t.id === taskId ? {...t, contributionLeaderId: memberId} : t) : state.tasks,
         contributions: upsertContribution(state.contributions, taskId, memberId, { contributionPercent, isAutoDistributed: false }) }

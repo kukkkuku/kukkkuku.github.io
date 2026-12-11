@@ -30,9 +30,9 @@ function participantsOf(taskId: string, contributions: Contribution[]): string[]
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x))
 
 // ids 순서로 똑같이 나눈 값과 지금 값이 같은가(담당자 기준 그대로인가)
-function isEvenSplit(taskId: string, ids: string[], contributions: Contribution[]): boolean {
+function isEvenSplit(taskId: string, ids: string[], contributions: Contribution[], allowedIds?: Set<string>): boolean {
   const shares = evenShares(ids.length)
-  const mine = contributions.filter((c) => c.taskId === taskId && c.contributionPercent > 0)
+  const mine = contributions.filter((c) => c.taskId === taskId && c.contributionPercent > 0 && (!allowedIds || allowedIds.has(c.memberId)))
   if (mine.length !== ids.length) return false
   const sorted = [...mine.map((c) => c.contributionPercent)].sort((x, y) => x - y)
   return sorted.join(',') === [...shares].sort((x, y) => x - y).join(',')
@@ -40,11 +40,11 @@ function isEvenSplit(taskId: string, ids: string[], contributions: Contribution[
 
 // 한 과제의 기여도를 담당자에 맞춘 새 기여도 목록. 바뀐 게 없으면 그대로 돌려준다.
 function syncTask(task: Task, want: string[], contributions: Contribution[], activeIds: Set<string>): Contribution[] {
-  const have = participantsOf(task.id, contributions)
+  const have = participantsOf(task.id, contributions).filter(id => activeIds.has(id))
   if (!want.length || sameSet(have, want)) return contributions
   // 팀장 일괄 적용 후 직접 정한 0%도 유지한다(100%를 팀장에게 준 경우 포함).
   if (task.contributionLeaderId && contributions.some(c => c.taskId === task.id && c.isAutoDistributed === false) && have.every(id => want.includes(id))) return contributions
-  const untouched = have.length === 0 || isEvenSplit(task.id, have, contributions)
+  const untouched = have.length === 0 || isEvenSplit(task.id, have, contributions, activeIds)
   const shares = evenShares(want.length)
   const next = new Map<string, number>()
   if (untouched) want.forEach((id, i) => next.set(id, shares[i]))
@@ -56,7 +56,7 @@ function syncTask(task: Task, want: string[], contributions: Contribution[], act
   }
   const rest = contributions.filter((c) => c.taskId !== task.id)
   const mine = contributions.filter((c) => c.taskId === task.id)
-  const rows: Contribution[] = mine.map((c) => ({ ...c, contributionPercent: next.get(c.memberId) ?? 0, isAutoDistributed: false }))
+  const rows: Contribution[] = mine.map((c) => !activeIds.has(c.memberId) ? c : ({ ...c, contributionPercent: next.get(c.memberId) ?? 0, isAutoDistributed: false }))
   for (const id of activeIds)
     if (!rows.some((r) => r.memberId === id))
       rows.push({ taskId: task.id, memberId: id, contributionPercent: next.get(id) ?? 0, personalPerformanceGrade: null, isAutoDistributed: false })
@@ -64,7 +64,7 @@ function syncTask(task: Task, want: string[], contributions: Contribution[], act
 }
 
 function participantIds(task: Task, members: AppState['members']): Set<string> {
-  return new Set(members.filter(m => m.active || m.id === task.contributionLeaderId).map(m => m.id))
+  return new Set(members.filter(m => m.active || m.includeContributionWhenInactive || m.id === task.contributionLeaderId).map(m => m.id))
 }
 
 // L3에서 온 모든 평가과제를 담당자에 맞춘다. prevItems가 있으면 담당자가 바뀐 과제만(보드를 고쳤을 때).
@@ -91,7 +91,7 @@ export function tasksOutOfSync(state: Pick<AppState, 'tasks' | 'members' | 'cont
   return state.tasks.filter((t) => {
     if (!t.workItemIds?.length) return false
     const want = assigneesOf(t, state.workBoard.items, participantIds(t, state.members))
-    return want.length > 0 && !sameSet(participantsOf(t.id, state.contributions), want)
+    return want.length > 0 && !sameSet(participantsOf(t.id, state.contributions).filter(id => participantIds(t, state.members).has(id)), want)
   })
 }
 
@@ -112,7 +112,7 @@ export function outOfSyncDetails(state: Pick<AppState, 'tasks' | 'members' | 'co
   const names = (ids: string[]) => ids.map((id) => nameOf.get(id) ?? '(알 수 없음)')
   return tasksOutOfSync(state).map((task) => {
     const want = assigneesOf(task, state.workBoard.items, participantIds(task, state.members))
-    const have = participantsOf(task.id, state.contributions)
+    const have = participantsOf(task.id, state.contributions).filter(id => participantIds(task, state.members).has(id))
     return {
       task,
       assignees: names(want),

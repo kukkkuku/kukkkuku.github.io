@@ -37,6 +37,7 @@ function migrateTask(raw: Record<string, unknown>): Task | null {
     objective: typeof raw.objective === 'string' ? raw.objective : '',
     achievement: typeof raw.achievement === 'string' ? raw.achievement : '',
     contributionLeaderId: typeof raw.contributionLeaderId === 'string' ? raw.contributionLeaderId : undefined,
+    leaderContributionRatios: raw.leaderContributionRatios && typeof raw.leaderContributionRatios === 'object' ? Object.fromEntries(Object.entries(raw.leaderContributionRatios).filter((entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1]) && entry[1] > 0)) : undefined,
     workItemIds: Array.isArray(raw.workItemIds) ? (raw.workItemIds as unknown[]).filter((x): x is string => typeof x === 'string') : undefined,
     peerMethod: raw.peerMethod === 'rank' || raw.peerMethod === 'contribution' ? raw.peerMethod : undefined,
   }
@@ -48,6 +49,7 @@ function migrateMember(raw: Record<string, unknown>): TeamMember | null {
     id: raw.id,
     name: raw.name,
     active: typeof raw.active === 'boolean' ? raw.active : true,
+    includeContributionWhenInactive: raw.includeContributionWhenInactive === true,
     level: typeof raw.level === 'string' ? (normalizeMemberLevel(raw.level) as TeamMember['level']) : '',
     yearsOfService: typeof raw.yearsOfService === 'number' ? raw.yearsOfService : null,
     role: typeof raw.role === 'string' ? raw.role : '',

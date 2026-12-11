@@ -25,12 +25,14 @@ import { explainMemberScore, peerSummaryOf } from '../utils/calculations'
 import PeerLine from './PeerLine'
 import Button from './Button'
 import InfoTip from './ui/InfoTip'
-import { Trophy, X } from 'lucide-react'
+import { Trophy, X, PanelRightOpen } from 'lucide-react'
 import { ic, icSm, TableSwap } from './ui/icon'
 import { outOfSyncDetails } from '../utils/assigneeSync'
 import { OPEN_EVAL_NOTICE_KEY, useDismissedNotices } from '../utils/dismissedNotices'
 import Select from './ui/Select'
 import ScrollX from './ui/ScrollX'
+import IconButton from './IconButton'
+import TaskDetailDrawer from './TaskDetailDrawer'
 
 const MIN_COL_WIDTH = 56
 
@@ -143,6 +145,8 @@ export default function EvaluationMatrix() {
   const { state, dispatch } = useAppState()
   const { setPerfStage } = useAppMode()
   const { tasks, members, contributions, criteria } = state
+  const [detailTaskId, setDetailTaskId] = useState<string | null>(null)
+  const closeTaskDetail = useCallback(()=>setDetailTaskId(null),[])
   const peerInputs = peerInputsOf(state)
   const memberResults = calcMemberResults(members, tasks, contributions, criteria, peerInputs)
   // 과제별 피어리뷰(순위)의 평균 -- 기여도 칸 아래 참고로 보여 준다. 본인 평가 제외.
@@ -160,14 +164,14 @@ export default function EvaluationMatrix() {
   const { currentWorkspace } = useWorkspaces()
   const { data: access } = useAccessData()
   const registeredLeader = registeredTeamLeader(members, currentWorkspace?.teamName ?? '', access?.users)
-  const displayMembers = [...activeMembers, ...members.filter(m => !m.active && (m.id === registeredLeader?.id || tasks.some(t => t.contributionLeaderId === m.id)))]
+  const displayMembers = [...activeMembers, ...members.filter(m => !m.active && (m.includeContributionWhenInactive || m.id === registeredLeader?.id || tasks.some(t => t.contributionLeaderId === m.id)))]
   const inactiveCell = 'bg-[#f0f0f2] text-label-2 [&_input]:bg-[#f7f7f8] [&_select]:bg-[#f7f7f8]'
 
   // 개인수행등급은 기준설정에서 켰을 때만 칸을 보여 준다(입력값은 보존).
   const showGrade = criteria.personalGradeWeight > 0
   // 성과등급이 하나도 없으면 점수가 전부 0이라 순위·등급이 의미 없다 -- 그때는 숨긴다.
   const hasScores = tasks.some((t) => t.performanceGrade !== null)
-  const activeMemberIds = new Set(activeMembers.map((m) => m.id))
+  const activeMemberIds = new Set(members.filter(m => m.active || m.includeContributionWhenInactive).map((m) => m.id))
   const inactiveLeaderShare = (task: (typeof tasks)[number]) => task.contributionLeaderId && !activeMemberIds.has(task.contributionLeaderId)
     ? `팀장 ${getContributionPercent(contributions, task.id, task.contributionLeaderId)}% 포함` : null
 
@@ -204,7 +208,7 @@ export default function EvaluationMatrix() {
     const parsed = value === '' ? 0 : parseFloat(value)
     if (Number.isNaN(parsed)) return
     const clamped = Math.min(100, Math.max(0, parsed))
-    dispatch({ type: 'SET_CONTRIBUTION_PERCENT', payload: { taskId, memberId, contributionPercent: clamped, includeInactiveLeader: displayMembers.some(m => m.id === memberId && !m.active) } })
+    dispatch({ type: 'SET_CONTRIBUTION_PERCENT', payload: { taskId, memberId, contributionPercent: clamped, includeInactiveLeader: memberId === registeredLeader?.id && members.some(m => m.id === memberId && !m.active), redistributeLeader: memberId === registeredLeader?.id || tasks.some(t => t.id === taskId && t.contributionLeaderId === memberId) } })
   }
 
   function handleGradeChange(taskId: string, memberId: string, grade: PerformanceGrade) {
@@ -239,7 +243,7 @@ export default function EvaluationMatrix() {
   }
 
   function memberHead(member: (typeof activeMembers)[number], align: 'center' | 'left') {
-    if (!member.active) return <div className={`flex items-center gap-1.5 text-label-2 ${align === 'center' ? 'justify-center' : ''}`}><span>{member.name}</span><span className="rounded-full bg-black/[0.07] px-1.5 py-0.5 text-[10px] font-normal">팀장 · 비활성</span></div>
+    if (!member.active) return <div className={`flex items-center gap-1.5 text-label-2 ${align === 'center' ? 'justify-center' : ''}`}><span>{member.name}</span><span className="rounded-full bg-black/[0.07] px-1.5 py-0.5 text-[10px] font-normal">{member.id === registeredLeader?.id || tasks.some(t => t.contributionLeaderId === member.id) ? '팀장 · 비활성' : '비활성'}</span></div>
 
     const resultIdx = memberResults.findIndex((r) => r.member.id === member.id)
     const result = resultIdx >= 0 ? memberResults[resultIdx] : undefined
@@ -293,6 +297,10 @@ export default function EvaluationMatrix() {
   }
 
   // 분류 · 성과등급: 과제관리에서 못 넣었으면 여기서 바로 고친다
+  function taskName(task: (typeof tasks)[number]) {
+    return <div className="flex min-w-0 items-center gap-1"><span className="min-w-0 flex-1 truncate font-medium" title={task.name}>{task.name}</span><IconButton onClick={()=>setDetailTaskId(task.id)} aria-label={`${task.name} 과제 상세 열기`} title="과제 상세 열기" className="shrink-0"><PanelRightOpen {...icSm}/></IconButton></div>
+  }
+
   function taskMeta(task: (typeof tasks)[number], extra?: React.ReactNode) {
     const taskScore = calcTaskScore(task, criteria)
     return (
@@ -446,6 +454,7 @@ export default function EvaluationMatrix() {
         </div>
       </div>
 
+      {detailTaskId && tasks.some(t=>t.id===detailTaskId) && <TaskDetailDrawer taskId={detailTaskId} onClose={closeTaskDetail} />}
       <LiveRankingPopover
         results={memberResults}
         scoredTasks={tasks.filter((t) => t.performanceGrade !== null).length}
@@ -508,9 +517,7 @@ export default function EvaluationMatrix() {
                       const sumLabel = sum === 0 ? '0%' : valid ? '100%' : `${delta > 0 ? '+' : ''}${delta.toFixed(0)}%`
                       return (
                         <th key={task.id} colSpan={showGrade ? 2 : 1} className="relative border-b border-l border-separator px-3 py-2 align-top font-semibold">
-                          <div className="min-w-0 truncate" title={task.name}>
-                            {task.name}
-                          </div>
+                          {taskName(task)}
                           {taskMeta(
                             task,
                             <span
@@ -610,7 +617,7 @@ export default function EvaluationMatrix() {
                   return (
                     <tr key={task.id} className="border-t border-separator text-label">
                       <td className="sticky left-0 z-10 truncate bg-white px-4 py-3">
-                        <div className="truncate font-medium">{task.name}</div>
+                        {taskName(task)}
                         {taskMeta(task)}
                       </td>
                       <td
