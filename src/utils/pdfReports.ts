@@ -1,7 +1,7 @@
 import type { PeerInput } from './calculations'
 import JSZip from 'jszip'
-import type { Contribution, Criteria, MeetingNote, PeerReview, Task, TeamMember } from '../types'
-import { contributionMembersForTask, calcAllTaskScores, calcMemberResults, calcTaskScore } from './calculations'
+import type { AppState, Contribution, Criteria, MeetingNote, PeerReview, Task, TeamMember } from '../types'
+import { calcPersonalGradeFactor, contributionMembersForTask, calcAllTaskScores, calcMemberResults, calcTaskScore } from './calculations'
 import { calcYearsSince } from './tenure'
 import { buildPdfBlob, downloadPdfReport, type ReportSection } from './pdfReport'
 import { saveBlobLocally } from './localSave'
@@ -173,6 +173,45 @@ export async function downloadMatrixPdf(
   })
 }
 
+export type ReportPeerDetails = Pick<AppState, 'peerReviews' | 'rankReviews' | 'taskPeerReviews'>
+
+function reviewSections(details: ReportPeerDetails | undefined, members: TeamMember[], taskId?: string, memberId?: string): ReportSection[] {
+  if (!details) return []
+  const name = (id: string) => members.find(m => m.id === id)?.name ?? '등록되지 않은 팀원'
+  const rows: string[][] = []
+  for (const r of details.peerReviews) {
+    if (r.taskId !== taskId || (memberId && r.targetMemberId !== memberId)) continue
+    rows.push([name(r.targetMemberId), r.reviewerName, `등급 ${r.grade}${r.contributionPercent == null ? '' : ` · 기여도 ${r.contributionPercent}%`}`, r.comment || '-'])
+  }
+  for (const r of details.rankReviews) {
+    if (r.taskId !== taskId || (memberId && r.targetMemberId !== memberId)) continue
+    rows.push([name(r.targetMemberId), name(r.reviewerMemberId), `${r.rank}위 / ${r.groupSize}명${r.reviewerMemberId === r.targetMemberId ? ' (본인 평가)' : ''}`, r.reason || '-'])
+  }
+  for (const r of details.taskPeerReviews) {
+    if (!taskId || r.taskId !== taskId || (memberId && r.targetMemberId !== memberId)) continue
+    rows.push([name(r.targetMemberId), name(r.reviewerMemberId), `${r.method === 'rank' ? `${r.value}위 / ${r.groupSize}명` : `${r.value}% (참고용)`}${r.reviewerMemberId === r.targetMemberId ? ' (본인 평가)' : ''}`, r.reason || '-'])
+  }
+  return [{title: taskId ? '피어리뷰 · 과제별' : '피어리뷰 · 종합', columns: ['대상', '작성자', '평가', '근거'], rows, emptyLabel: '등록된 피어리뷰가 없습니다.'}]
+}
+
+function groupedTaskSections(tasks: Task[], members: TeamMember[], contributions: Contribution[], criteria: Criteria, scores: Map<string, number>, details?: ReportPeerDetails, memberId?: string): ReportSection[] {
+  return tasks.filter(t => !memberId || contributions.some(c => c.taskId === t.id && c.memberId === memberId && c.contributionPercent > 0)).flatMap((task, i) => {
+    const eligible = new Set(contributionMembersForTask(task, members).map(m => m.id))
+    const score = scores.get(task.id) ?? 0
+    return [
+      {title: `${i + 1}. ${task.name}`, layout: 'description' as const, columns: ['항목', '내용'], rows: [
+        ['과제 평가', `${task.importance} · 성과 ${task.performanceGrade ?? '미입력'} · 과제 점수 ${score.toFixed(1)}점`],
+        ['목표', task.objective || '미입력'], ['성과', task.achievement || '미입력'],
+      ], keepHeadingWithRows: true},
+      {title: '참여자 기여도', columns: ['이름', '기여도', '개인수행등급', '기여 점수'], rows: contributions.filter(c => c.taskId === task.id && c.contributionPercent > 0 && eligible.has(c.memberId) && (!memberId || c.memberId === memberId)).map(c => {
+        const m = members.find(m => m.id === c.memberId)!
+        return [m.active ? m.name : `${m.name} (비활성)`, { text: `${c.contributionPercent}%`, percent: c.contributionPercent, muted: !m.active || /팀장|^leader$/i.test(m.role.replace(/\s/g, '')) }, criteria.personalGradeWeight > 0 ? c.personalPerformanceGrade ?? '미입력' : '미사용', (score * c.contributionPercent / 100 * calcPersonalGradeFactor(c, criteria)).toFixed(1)]
+      })},
+      ...reviewSections(details, members, task.id, memberId),
+    ].map(section => ({ ...section, groupId: task.id })) as ReportSection[]
+  })
+}
+
 function buildResultsPdfOptions(
   teamName: string,
   periodName: string,
@@ -181,6 +220,7 @@ function buildResultsPdfOptions(
   contributions: Contribution[],
   criteria: Criteria,
   peerReviews: PeerInput[] = [],
+  peerDetails?: ReportPeerDetails,
 ) : Parameters<typeof buildPdfBlob>[0] {
   const results = calcMemberResults(members, tasks, contributions, criteria, peerReviews)
   const taskScores = calcAllTaskScores(tasks, criteria)
@@ -204,24 +244,6 @@ function buildResultsPdfOptions(
     emptyLabel: '평가 결과가 없습니다.',
   }
 
-  const detailRows: (string | number)[][] = []
-  for (const task of tasks) {
-    const taskScore = taskScoreMap.get(task.id) ?? 0
-    const taskContributions = contributions.filter((c) => c.taskId === task.id && c.contributionPercent > 0 && contributionMembersForTask(task,members).some(m=>m.id===c.memberId))
-    for (const c of taskContributions) {
-      const member = members.find((m) => m.id === c.memberId)
-      if (!member) continue
-      const personalFactor = criteria.personalGradeWeight > 0 ? (c.personalPerformanceGrade ?? '미입력') : '미사용'
-      detailRows.push([member.active?member.name:`${member.name} (비활성)`, task.name, c.contributionPercent, personalFactor, taskScore.toFixed(1), (taskScore * (c.contributionPercent / 100)).toFixed(1)])
-    }
-  }
-  const detailSection: ReportSection = {
-    title: '과제별 상세',
-    countLabel: `${detailRows.length}건`,
-    columns: ['이름', '과제명', '기여도(%)', '개인수행등급', '과제 점수', '가중 점수'],
-    rows: detailRows,
-    emptyLabel: '과제 참여 데이터가 없습니다.',
-  }
 
   return {
     teamName,
@@ -232,7 +254,7 @@ function buildResultsPdfOptions(
       { label: '평균 누적 점수', value: avgScore.toFixed(1) },
       { label: '최고 등급', value: topGrade, emphasize: true },
     ],
-    sections: [rankSection, detailSection],
+    sections: [rankSection, ...groupedTaskSections(tasks, members, contributions, criteria, taskScoreMap, peerDetails), ...reviewSections(peerDetails, members)],
     fileName: `평가결과_${new Date().toISOString().slice(0, 10)}.pdf`,
   }
 }
@@ -265,30 +287,10 @@ function buildMemberResultPdfOptions(
   criteria: Criteria,
   meetingNotes: MeetingNote[],
   taskScoreMap: Map<string, number>,
+  members: TeamMember[],
+  peerDetails?: ReportPeerDetails,
 ): Parameters<typeof buildPdfBlob>[0] {
   const dateStr = new Date().toISOString().slice(0, 10)
-
-  const taskRows: (string | number)[][] = []
-  for (const task of tasks) {
-    const contribution = contributions.find((c) => c.taskId === task.id && c.memberId === member.id)
-    if (!contribution || contribution.contributionPercent <= 0) continue
-    const taskScore = taskScoreMap.get(task.id) ?? 0
-    const weighted = taskScore * (contribution.contributionPercent / 100)
-    taskRows.push([
-      task.name,
-      contribution.contributionPercent,
-      criteria.personalGradeWeight > 0 ? (contribution.personalPerformanceGrade ?? '미입력') : '미사용',
-      taskScore.toFixed(1),
-      weighted.toFixed(1),
-    ])
-  }
-  const taskSection: ReportSection = {
-    title: '참여 과제',
-    countLabel: `${taskRows.length}건`,
-    columns: ['과제명', '기여도(%)', '개인수행등급', '과제 점수', '가중 점수'],
-    rows: taskRows,
-    emptyLabel: '참여한 과제가 없습니다.',
-  }
 
   const memberNotes = meetingNotes.filter((n) => n.memberId === member.id).sort((a, b) => a.date.localeCompare(b.date))
   const notesSection: ReportSection = {
@@ -308,7 +310,7 @@ function buildMemberResultPdfOptions(
       { label: '누적 점수', value: row.cumulativeScore.toFixed(1) },
       { label: '평가등급', value: row.grade ?? '-', emphasize: true },
     ],
-    sections: [taskSection, notesSection],
+    sections: [...groupedTaskSections(tasks, members, contributions, criteria, taskScoreMap, peerDetails, member.id), ...reviewSections(peerDetails, members, undefined, member.id), notesSection],
     fileName: `${member.name}_평가결과_${dateStr}.pdf`,
   }
 }
@@ -323,6 +325,7 @@ export async function downloadIndividualResultsPdf(
   meetingNotes: MeetingNote[] = [],
   peerReviews: PeerInput[] = [],
   selectedMemberIds?: string[],
+  peerDetails?: ReportPeerDetails,
 ) {
   const results = calcMemberResults(members, tasks, contributions, criteria, peerReviews)
   const taskScores = calcAllTaskScores(tasks, criteria)
@@ -344,6 +347,8 @@ export async function downloadIndividualResultsPdf(
       criteria,
       meetingNotes,
       taskScoreMap,
+      members,
+      peerDetails,
     )
     const blob = await buildPdfBlob(options)
     zip.file(options.fileName, blob)
@@ -354,8 +359,8 @@ export async function downloadIndividualResultsPdf(
 }
 
 // 결과 테이블의 한 행에서 그 팀원 한 명의 PDF만 내려받거나(다운로드) 새 탭에서
-// 바로 열어 확인(미리보기)할 때 쓴다. 다른 팀원의 이름/점수/등급은 이 PDF에
-// 전혀 포함되지 않는다 -- buildMemberResultPdfOptions가 그 팀원 데이터만 채운다.
+// 바로 열어 확인(미리보기)할 때 쓴다. 본인 과제·받은 리뷰만 담으며
+// 피어리뷰에는 해당 리뷰 작성자 이름을 함께 표시한다.
 async function buildSingleMemberPdf(
   teamName: string,
   periodName: string,
@@ -366,6 +371,7 @@ async function buildSingleMemberPdf(
   criteria: Criteria,
   meetingNotes: MeetingNote[],
   peerReviews: PeerInput[],
+  peerDetails?: ReportPeerDetails,
 ) {
   const results = calcMemberResults(members, tasks, contributions, criteria, peerReviews)
   const row = results.find((r) => r.member.id === member.id)
@@ -382,6 +388,8 @@ async function buildSingleMemberPdf(
     criteria,
     meetingNotes,
     taskScoreMap,
+    members,
+    peerDetails,
   )
   return options
 }
@@ -396,8 +404,9 @@ export async function downloadMemberResultPdf(
   criteria: Criteria,
   meetingNotes: MeetingNote[],
   peerReviews: PeerInput[],
+  peerDetails?: ReportPeerDetails,
 ) {
-  const options = await buildSingleMemberPdf(teamName, periodName, member, members, tasks, contributions, criteria, meetingNotes, peerReviews)
+  const options = await buildSingleMemberPdf(teamName, periodName, member, members, tasks, contributions, criteria, meetingNotes, peerReviews, peerDetails)
   if (!options) return
   await downloadPdfReport(options)
 }
@@ -412,8 +421,9 @@ export async function previewMemberResultPdf(
   criteria: Criteria,
   meetingNotes: MeetingNote[],
   peerReviews: PeerInput[],
+  peerDetails?: ReportPeerDetails,
 ) {
-  const options = await buildSingleMemberPdf(teamName, periodName, member, members, tasks, contributions, criteria, meetingNotes, peerReviews)
+  const options = await buildSingleMemberPdf(teamName, periodName, member, members, tasks, contributions, criteria, meetingNotes, peerReviews, peerDetails)
   if (!options) return
   const blob = await buildPdfBlob(options)
   const url = URL.createObjectURL(blob)

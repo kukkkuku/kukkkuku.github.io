@@ -1,3 +1,4 @@
+import CompetencyEvaluation from './CompetencyEvaluation'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAppState } from '../state/AppContext'
 import { useWorkspaces } from '../state/WorkspaceContext'
@@ -464,6 +465,7 @@ export default function EvaluationMatrix() {
         open={hasScores && rankingOpen}
         onClose={() => setRankingOpen(false)}
       />
+      <CompetencyEvaluation />
       <OutOfSyncBanner />
 
       {tasks.length === 0 || displayMembers.length === 0 ? (

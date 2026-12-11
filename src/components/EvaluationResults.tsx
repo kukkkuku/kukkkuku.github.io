@@ -310,8 +310,8 @@ export default function EvaluationResults() {
       key: 'all',
       label: '통합 결과 리포트',
       desc: '팀 전체 고과 · 점수 · 과제',
-      preview: () => previewResultsPdf(teamName, periodName, members, tasks, contributions, criteria, peerInputs),
-      pdf: () => downloadResultsPdf(teamName, periodName, members, tasks, contributions, criteria, peerInputs),
+      preview: () => previewResultsPdf(teamName, periodName, members, tasks, contributions, criteria, peerInputs, state),
+      pdf: () => downloadResultsPdf(teamName, periodName, members, tasks, contributions, criteria, peerInputs, state),
       excel: () => downloadResultsReport(members, tasks, contributions, criteria, peerInputs, periodsForTeam),
     },
     {
@@ -319,12 +319,12 @@ export default function EvaluationResults() {
       label: selected ? `${selected.member.name} 리포트` : '전체 팀원별 리포트',
       desc: selected ? '고른 팀원 한 명' : '팀원마다 한 장 -- 칩에서 팀원을 고르면 그 사람만',
       preview: selected
-        ? () => previewMemberResultPdf(teamName, periodName, selected.member, members, tasks, contributions, criteria, meetingNotes, peerInputs)
+        ? () => previewMemberResultPdf(teamName, periodName, selected.member, members, tasks, contributions, criteria, meetingNotes, peerInputs, state)
         : undefined,
       pdf: () =>
         selected
-          ? downloadMemberResultPdf(teamName, periodName, selected.member, members, tasks, contributions, criteria, meetingNotes, peerInputs)
-          : downloadIndividualResultsPdf(teamName, periodName, members, tasks, contributions, criteria, meetingNotes, peerInputs, memberIds),
+          ? downloadMemberResultPdf(teamName, periodName, selected.member, members, tasks, contributions, criteria, meetingNotes, peerInputs, state)
+          : downloadIndividualResultsPdf(teamName, periodName, members, tasks, contributions, criteria, meetingNotes, peerInputs, memberIds, state),
       excel: () => downloadIndividualResultReports(members, tasks, contributions, criteria, meetingNotes, peerInputs, memberIds),
     },
     {
@@ -466,7 +466,7 @@ export default function EvaluationResults() {
                       {statusOf(selected.member.id) === 'confirmed' ? '확정 해제' : '되돌리기'}
                     </button>
                   )}
-                  <IconButton onClick={() => previewMemberResultPdf(teamName, periodName, selected.member, members, tasks, contributions, criteria, meetingNotes, peerInputs)} title="리포트 미리보기" aria-label="리포트 미리보기">
+                  <IconButton onClick={() => previewMemberResultPdf(teamName, periodName, selected.member, members, tasks, contributions, criteria, meetingNotes, peerInputs, state)} title="리포트 미리보기" aria-label="리포트 미리보기">
                     <Eye {...ic} />
                   </IconButton>
                   <IconButton onClick={() => openMemberDetail(selected.member.id)} title="팀원 상세" aria-label="팀원 상세">

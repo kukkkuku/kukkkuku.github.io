@@ -33,7 +33,10 @@ export interface ReportSection {
   countLabel?: string
   columns: string[]
   // 각 셀은 문자열/숫자, 또는 { text, emphasize }로 강조(오렌지) 표시 가능.
-  rows: (string | number | { text: string; emphasize?: boolean })[][]
+  rows: (string | number | { text: string; emphasize?: boolean; percent?: number; muted?: boolean })[][]
+  layout?: 'description'
+  groupId?: string
+  keepHeadingWithRows?: boolean
   emptyLabel?: string
 }
 
@@ -53,14 +56,25 @@ function fmtDate(d: Date): string {
   return `${y}.${m}.${day}`
 }
 
-function Cell({ value }: { value: string | number | { text: string; emphasize?: boolean } }) {
+function Cell({ value }: { value: string | number | { text: string; emphasize?: boolean; percent?: number; muted?: boolean } }) {
   if (typeof value === 'object') {
+    if (value.percent !== undefined) return <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 130 }}>
+      <div style={{ width: 88, height: 7, borderRadius: 4, background: '#E5E7EB', overflow: 'hidden' }}>
+        <div style={{ width: `${Math.max(0, Math.min(100, value.percent))}%`, height: '100%', borderRadius: 4, background: value.muted ? '#9CA3AF' : ACCENT }} />
+      </div><span style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: value.muted ? SUBTLE : INK }}>{value.text}</span>
+    </div>
     return <span style={{ color: value.emphasize ? ACCENT : INK, fontWeight: value.emphasize ? 700 : 400 }}>{value.text}</span>
   }
   return <>{value}</>
 }
 
 function ReportDocument({ teamName, periodName, title, stats, sections }: ReportOptions) {
+  const groups: ReportSection[][] = []
+  for (const section of sections) {
+    const last = groups[groups.length - 1]
+    if (section.groupId && last?.[0].groupId === section.groupId) last.push(section)
+    else groups.push([section])
+  }
   return (
     <div style={{ width: PAGE_WIDTH_PX, background: '#fff', color: INK, fontFamily: '"Pretendard", sans-serif' }}>
       <div style={{ height: 6, background: ACCENT }} />
@@ -94,15 +108,20 @@ function ReportDocument({ teamName, periodName, title, stats, sections }: Report
           </div>
         )}
 
-        {sections.map((section, si) => (
-          <div key={si} style={{ marginTop: 32 }}>
-            <div data-nosplit style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-              <h2 style={{ fontSize: 15, fontWeight: 700, margin: 0 }}>{section.title}</h2>
+        {groups.map((group, gi) => <div key={gi} style={{ display: 'flow-root', ...(group[0].groupId ? { border: `1px solid ${LINE}`, borderRadius: 10, padding: '18px 20px', marginTop: 20, background: '#FAFBFC' } : {}) }} data-report-group data-nosplit={group[0].groupId ? true : undefined}>{group.map((section, si) => (
+          <div key={si} data-nosplit={section.keepHeadingWithRows || undefined} style={{ marginTop: group[0].groupId ? (si === 0 ? 0 : 16) : 18 }}>
+            <div data-nosplit={!section.keepHeadingWithRows || undefined} style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
+              <h2 style={{ fontSize: group[0].groupId && si > 0 ? 12 : 15, fontWeight: 700, margin: 0, color: group[0].groupId && si === 0 ? ACCENT : INK }}>{section.title}</h2>
               {section.countLabel && <span style={{ fontSize: 12, fontWeight: 700, color: ACCENT }}>{section.countLabel}</span>}
             </div>
-            <table style={{ width: '100%', marginTop: 12, borderCollapse: 'collapse', fontSize: 11.5 }}>
+            {section.layout === 'description' ? <div style={{ marginTop: 10 }}>
+              {section.rows.map((row, ri) => <div key={ri} style={{ marginTop: ri === 0 ? 0 : 10, display: 'flex', gap: 12, fontSize: 11.5, lineHeight: 1.65 }}>
+                <span style={{ width: 44, flexShrink: 0, color: SUBTLE, fontWeight: 600 }}><Cell value={row[0]} /></span>
+                <div style={{ flex: 1, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}><Cell value={row[1]} /></div>
+              </div>)}
+            </div> : <table style={{ width: '100%', marginTop: group[0].groupId ? 8 : 12, borderCollapse: 'collapse', fontSize: 11.5 }}>
               <thead>
-                <tr data-nosplit style={{ borderBottom: `2px solid ${INK}` }}>
+                <tr data-nosplit={!section.keepHeadingWithRows || undefined} style={{ borderBottom: `2px solid ${INK}` }}>
                   {section.columns.map((c, ci) => (
                     <th key={ci} style={{ textAlign: 'left', padding: '9px 10px', color: SUBTLE, fontWeight: 600, whiteSpace: 'nowrap' }}>
                       {c}
@@ -119,9 +138,9 @@ function ReportDocument({ teamName, periodName, title, stats, sections }: Report
                   </tr>
                 ) : (
                   section.rows.map((row, ri) => (
-                    <tr key={ri} data-nosplit style={{ borderBottom: `1px solid ${LINE}` }}>
+                    <tr key={ri} data-nosplit={!section.keepHeadingWithRows || undefined} style={{ borderBottom: `1px solid ${LINE}` }}>
                       {row.map((cell, ci) => (
-                        <td key={ci} style={{ padding: '9px 10px' }}>
+                        <td key={ci} style={{ padding: '9px 10px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
                           <Cell value={cell} />
                         </td>
                       ))}
@@ -129,9 +148,9 @@ function ReportDocument({ teamName, periodName, title, stats, sections }: Report
                   ))
                 )}
               </tbody>
-            </table>
+            </table>}
           </div>
-        ))}
+        ))}</div>)}
       </div>
     </div>
   )
@@ -145,10 +164,11 @@ function ReportDocument({ teamName, periodName, title, stats, sections }: Report
 function preventBlockSplits(container: HTMLElement, pageHeightPx: number) {
   const blocks = Array.from(container.querySelectorAll<HTMLElement>('[data-nosplit]'))
   const containerTop = container.getBoundingClientRect().top
-  let extraShift = 0
   for (const el of blocks) {
+    const parentGroup = el.parentElement?.closest<HTMLElement>('[data-report-group][data-nosplit]')
+    if (parentGroup && parentGroup.getBoundingClientRect().height < pageHeightPx) continue
     const rect = el.getBoundingClientRect()
-    const top = rect.top - containerTop + extraShift
+    const top = rect.top - containerTop
     const height = rect.height
     const bottom = top + height
     if (height >= pageHeightPx) continue // 페이지보다 큰 블록은 어차피 못 피함
@@ -158,7 +178,6 @@ function preventBlockSplits(container: HTMLElement, pageHeightPx: number) {
       const nextPageStart = (pageIndexTop + 1) * pageHeightPx
       const push = nextPageStart - top
       el.style.marginTop = `${parseFloat(getComputedStyle(el).marginTop || '0') + push}px`
-      extraShift += push
     }
   }
 }
