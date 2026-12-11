@@ -1,3 +1,4 @@
+import Modal from './ui/Modal'
 import CompetencyEvaluation from './CompetencyEvaluation'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAppState } from '../state/AppContext'
@@ -147,6 +148,7 @@ export default function EvaluationMatrix() {
   const { state, dispatch } = useAppState()
   const { setPerfStage } = useAppMode()
   const { tasks, members, contributions, criteria } = state
+  const [scoreMemberId, setScoreMemberId] = useState<string | null>(null)
   const [detailTaskId, setDetailTaskId] = useState<string | null>(null)
   const closeTaskDetail = useCallback(()=>setDetailTaskId(null),[])
   const peerInputs = peerInputsOf(state)
@@ -267,12 +269,15 @@ export default function EvaluationMatrix() {
     const rankScore = result && hasScores && (
       <span className="shrink-0 whitespace-nowrap text-xs font-normal text-label-2">
         {resultIdx + 1}위 ·{' '}
-        <span
-          className="cursor-help tabular-nums underline decoration-dotted underline-offset-2"
-          title={explainMemberScore(member, tasks, contributions, criteria, peerInputs)}
+        <button
+          type="button"
+          className="cursor-pointer rounded-sm tabular-nums underline decoration-dotted underline-offset-2 hover:text-accent focus-visible:outline-accent"
+          aria-label={`${member.name} 점수 산출근거 보기`}
+          title="눌러서 점수 산출근거 보기"
+          onClick={e => { e.stopPropagation(); setScoreMemberId(member.id) }}
         >
           {result.cumulativeScore.toFixed(1)}점
-        </span>
+        </button>
       </span>
     )
     // 팀원이 행: 이름 · 등급 · 순위 · 점수 · 피어를 한 줄로
@@ -437,6 +442,7 @@ export default function EvaluationMatrix() {
   // 기여도(%)와 개인수행등급 폭 비율은 기본값 비율(PCT_COL_WIDTH:GRADE_COL_WIDTH)을 유지한다.
   const memberBlockShare = memberCount > 0 ? `((100% - ${taskWidth}px - ${SUM_COL_WIDTH}px) / ${memberCount})` : '0px'
   const pctColWidth = `calc(${memberBlockShare} * ${PCT_COL_WIDTH / (PCT_COL_WIDTH + gradeW)})`
+  const scoreMember = members.find(m => m.id === scoreMemberId)
   const gradeColWidth = `calc(${memberBlockShare} * ${gradeW / (PCT_COL_WIDTH + gradeW)})`
 
   return (
@@ -457,6 +463,10 @@ export default function EvaluationMatrix() {
         </div>
       </div>
 
+      {scoreMember && <Modal title={`${scoreMember.name} 점수 산출근거`} size="md" onClose={() => setScoreMemberId(null)}>
+        <p className="whitespace-pre-wrap break-words text-sm leading-7 text-label">{explainMemberScore(scoreMember, tasks, contributions, criteria, peerInputs)}</p>
+        {(() => { const peer = peerSummaryOf(peerInputs, scoreMember.id, criteria); return peer ? <p className="mt-3 rounded-control bg-subtle p-3 text-xs leading-6 text-label-2">받은 피어리뷰 {peer.count}건 · 평균 {peer.avgScore.toFixed(1)}점 · {peer.applied ? `종합점수에 ×${peer.factor.toFixed(2)} 반영` : '현재 점수에 미반영'}</p> : null })()}
+      </Modal>}
       {detailTaskId && tasks.some(t=>t.id===detailTaskId) && <TaskDetailDrawer taskId={detailTaskId} onClose={closeTaskDetail} />}
       <LiveRankingPopover
         results={memberResults}
