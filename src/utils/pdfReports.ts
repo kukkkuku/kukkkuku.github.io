@@ -1,7 +1,7 @@
 import type { PeerInput } from './calculations'
 import JSZip from 'jszip'
 import type { Contribution, Criteria, MeetingNote, PeerReview, Task, TeamMember } from '../types'
-import { calcAllTaskScores, calcMemberResults, calcTaskScore } from './calculations'
+import { contributionMembersForTask, calcAllTaskScores, calcMemberResults, calcTaskScore } from './calculations'
 import { calcYearsSince } from './tenure'
 import { buildPdfBlob, downloadPdfReport, type ReportSection } from './pdfReport'
 import { saveBlobLocally } from './localSave'
@@ -207,12 +207,12 @@ function buildResultsPdfOptions(
   const detailRows: (string | number)[][] = []
   for (const task of tasks) {
     const taskScore = taskScoreMap.get(task.id) ?? 0
-    const taskContributions = contributions.filter((c) => c.taskId === task.id && c.contributionPercent > 0)
+    const taskContributions = contributions.filter((c) => c.taskId === task.id && c.contributionPercent > 0 && contributionMembersForTask(task,members).some(m=>m.id===c.memberId))
     for (const c of taskContributions) {
       const member = members.find((m) => m.id === c.memberId)
       if (!member) continue
       const personalFactor = criteria.personalGradeWeight > 0 ? (c.personalPerformanceGrade ?? '미입력') : '미사용'
-      detailRows.push([member.name, task.name, c.contributionPercent, personalFactor, taskScore.toFixed(1), (taskScore * (c.contributionPercent / 100)).toFixed(1)])
+      detailRows.push([member.active?member.name:`${member.name} (비활성)`, task.name, c.contributionPercent, personalFactor, taskScore.toFixed(1), (taskScore * (c.contributionPercent / 100)).toFixed(1)])
     }
   }
   const detailSection: ReportSection = {

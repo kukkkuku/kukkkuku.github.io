@@ -540,7 +540,7 @@ export default function WorkspaceLanding() {
           <>
             {/* 팀 탭: 팀이 둘 이상일 때만(하나면 아래 제목이 팀 이름). 팀 이름은 한 곳에서만 보인다 */}
             {teamNames.length > 1 && (
-              <PillTabs items={teamNames.map((n) => ({ key: n, label: n }))} value={teamName} onChange={setTeamName} fit />
+              <PillTabs items={teamNames.map((n) => ({ key: n, label: n }))} value={teamName} onChange={setTeamName} />
             )}
 
             {/* 팀 머리: (팀이 하나면 이름) · ⋯(이름 바꾸기 · 새 팀 · 삭제) · 팀원 초대 · 새 평가 */}
@@ -594,8 +594,8 @@ export default function WorkspaceLanding() {
             </button>
 
             {/* 연도 탭: 이 팀의 연도별 평가 개수를 한눈에(과제 입력과 같은 연도가 바뀜). 다른 연도는 오른쪽 달력에서 */}
-            <div className="mt-6 flex items-center gap-2">
-              <div role="tablist" aria-label="평가 연도" className="flex h-[38px] min-w-0 max-w-full items-center gap-0.5 overflow-x-auto rounded-t-[10px] px-2 [background:var(--tabbar-bg,rgb(0_0_0/0.04))]">
+            <div className="mt-6 flex h-[38px] w-full min-w-0 items-center gap-2 rounded-t-[10px] px-2 [background:var(--tabbar-bg,rgb(0_0_0/0.04))]">
+              <div role="tablist" aria-label="평가 연도" className="flex h-[38px] min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
                 {tabYears.map((year) => {
                   const count = teamWorkspaces.filter((w) => w.evaluationYear === year).length
                   const selected = year === appYear

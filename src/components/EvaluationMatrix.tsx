@@ -12,7 +12,8 @@ import {
   getContribution,
   getContributionPercent,
   getPersonalPerformanceGrade,
-  getTaskContributionSum,
+  taskContributionTotal,
+  contributionMembersForTask,
   isContributionSumValid,
   gradeColor,
   gradeText,
@@ -164,7 +165,8 @@ export default function EvaluationMatrix() {
   const { currentWorkspace } = useWorkspaces()
   const { data: access } = useAccessData()
   const registeredLeader = registeredTeamLeader(members, currentWorkspace?.teamName ?? '', access?.users)
-  const displayMembers = [...activeMembers, ...members.filter(m => !m.active && (m.includeContributionWhenInactive || m.id === registeredLeader?.id || tasks.some(t => t.contributionLeaderId === m.id)))]
+  const contributionMemberIds = new Set(tasks.flatMap(task=>contributionMembersForTask(task,members).map(m=>m.id)))
+  const displayMembers = [...activeMembers, ...members.filter(m => !m.active && (m.id === registeredLeader?.id || contributionMemberIds.has(m.id)))]
   const inactiveCell = 'bg-[#f0f0f2] text-label-2 [&_input]:bg-[#f7f7f8] [&_select]:bg-[#f7f7f8]'
 
   // 개인수행등급은 기준설정에서 켰을 때만 칸을 보여 준다(입력값은 보존).
@@ -220,7 +222,7 @@ export default function EvaluationMatrix() {
   }
 
   const invalidTasks = tasks
-    .map((task) => ({ task, sum: getTaskContributionSum(contributions, task.id, activeMemberIds, task.contributionLeaderId) }))
+    .map((task) => ({ task, sum: taskContributionTotal(task,members,contributions) }))
     .filter(({ sum }) => sum > 0 && !isContributionSumValid(sum))
 
   // 표 보기: 과제가 행(기본) / 팀원이 행(팀원이 많을 때)
@@ -511,7 +513,7 @@ export default function EvaluationMatrix() {
                       <ResizeHandle {...resizeOf(memberColW, setMemberColW, 120)} />
                     </th>
                     {tasks.map((task) => {
-                      const sum = getTaskContributionSum(contributions, task.id, activeMemberIds, task.contributionLeaderId)
+                      const sum = taskContributionTotal(task,members,contributions)
                       const valid = sum === 0 || isContributionSumValid(sum)
                       const delta = sum - 100
                       const sumLabel = sum === 0 ? '0%' : valid ? '100%' : `${delta > 0 ? '+' : ''}${delta.toFixed(0)}%`
@@ -610,7 +612,7 @@ export default function EvaluationMatrix() {
               </thead>
               <tbody>
                 {tasks.map((task) => {
-                  const sum = getTaskContributionSum(contributions, task.id, activeMemberIds, task.contributionLeaderId)
+                  const sum = taskContributionTotal(task,members,contributions)
                   const valid = sum === 0 || isContributionSumValid(sum)
                   const delta = sum - 100
                   const sumLabel = sum === 0 ? '0%' : valid ? '100%' : `${delta > 0 ? '+' : ''}${delta.toFixed(0)}%`

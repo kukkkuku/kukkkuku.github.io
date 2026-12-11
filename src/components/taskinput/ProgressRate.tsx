@@ -349,10 +349,12 @@ export default function ProgressRate({ data, drafts, l1s, asOfDefault }: { data:
       </ConfirmDialog>
 
       {/* 탭: 합산 · 실별 */}
-      <div className="mt-4 flex h-[38px] w-fit items-center gap-0.5 rounded-t-[10px] [background:var(--tabbar-bg,rgb(0_0_0/0.04))] px-2">
+      <div role="tablist" aria-label="진척률 탭" className="mt-4 flex h-[38px] w-full min-w-0 overflow-x-auto items-center gap-0.5 rounded-t-[10px] [background:var(--tabbar-bg,rgb(0_0_0/0.04))] px-2">
         {tables.map((t) => (
           <button
             key={t.key}
+            role="tab"
+            aria-selected={cur.key === t.key}
             onClick={() => setTab(t.key)}
             className={`h-[26px] rounded-[10px] px-[11px] text-[length:calc(13px*var(--ui-fs,1))] transition-colors ${
               cur.key === t.key ? 'l1-tab-on font-semibold text-label' : 'font-medium text-label-2 hover:bg-black/[0.06] hover:text-label'

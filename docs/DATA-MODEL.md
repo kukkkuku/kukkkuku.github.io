@@ -42,6 +42,13 @@
   쓰지 말 것(아래 참고). 화면에 쓸 때는 "팀장이 배분한"이 아니라 **"현재 배분"**으로
   표현한다.
 
+### 기여도 합계에 포함할 사람
+
+- 활성 팀원 + `includeContributionWhenInactive`로 선택한 비활성 팀원 + 명시적으로 배분한 팀장(`Task.contributionLeaderId`, 등록된 팀장 역할).
+- `contributionMembersForTask` / `taskContributionTotal`을 평가하기·결과 확인·보고 내역에서 공통으로 사용한다.
+- 기여도에 포함해도 `active: false`는 유지하며, 평가 순위는 기존처럼 활성 팀원만 계산한다.
+- 비활성 기여도 포함 옵션을 해제해도 기존 입력값을 삭제하지 않고 합계에서만 제외한다.
+
 ### `personalPerformanceGrade` — `PerformanceGrade | null`
 
 - **누가**: 평가하기 탭(`EvaluationMatrix`)의 등급 셀렉트에서만 사람이 바꾼다

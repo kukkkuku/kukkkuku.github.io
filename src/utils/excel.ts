@@ -19,7 +19,7 @@ import type {
   Workload,
 } from '../types'
 import { ALL_IMPORTANCE_OPTIONS, LEVEL_OPTIONS, PERFORMANCE_GRADE_OPTIONS, WORKLOAD_OPTIONS } from '../types'
-import { calcAllTaskScores, calcMemberParticipation, calcMemberResults, calcTaskScore } from './calculations'
+import { contributionMembersForTask, calcAllTaskScores, calcMemberParticipation, calcMemberResults, calcTaskScore } from './calculations'
 import { calcYearsSince } from './tenure'
 import { applySheetStyle, type StyledColumn } from './excelStyle'
 import { getMemberPerformanceHistory } from './memberHistory'
@@ -998,7 +998,7 @@ function buildTaskResultRows(tasks: Task[], members: TeamMember[], contributions
   const taskScoreMap = new Map(taskScores.map((row) => [row.task.id, row.score]))
   return tasks.map((task) => {
     const participants = contributions
-      .filter((c) => c.taskId === task.id && c.contributionPercent > 0)
+      .filter((c) => c.taskId === task.id && c.contributionPercent > 0 && contributionMembersForTask(task,members).some(m=>m.id===c.memberId))
       .map((c) => ({ member: members.find((m) => m.id === c.memberId), pct: c.contributionPercent }))
       .filter((p): p is { member: TeamMember; pct: number } => p.member !== undefined)
     const taskScore = taskScoreMap.get(task.id) ?? 0
@@ -1006,7 +1006,7 @@ function buildTaskResultRows(tasks: Task[], members: TeamMember[], contributions
       task.name,
       task.achievement || '-',
       participants.map((p) => p.member.name).join(', ') || '-',
-      participants.map((p) => `${p.member.name} ${p.pct}%`).join(', ') || '-',
+      participants.map((p) => `${p.member.name} ${p.pct}%${p.member.active?'':' (비활성)'}`).join(', ') || '-',
       Number(taskScore.toFixed(1)),
     ]
   })

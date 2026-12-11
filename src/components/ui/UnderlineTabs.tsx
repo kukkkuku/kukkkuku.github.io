@@ -10,5 +10,5 @@ interface Props<K extends string> {
 }
 
 export default function UnderlineTabs<K extends string>({ items, value, onChange, className = '' }: Props<K>) {
-  return <PillTabs items={items} value={value} onChange={onChange} className={className} fit />
+  return <PillTabs items={items} value={value} onChange={onChange} className={className} />
 }

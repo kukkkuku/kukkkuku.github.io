@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Pencil, X } from 'lucide-react'
+import { contributionMembersForTask } from '../utils/calculations'
 import { useAppState } from '../state/AppContext'
 import { getCellText, COL_NAME, COL_ASSIGNEES, COL_EVAL_GROUP } from '../utils/workBoard'
 import IconButton from './IconButton'
@@ -46,7 +47,7 @@ export default function TaskDetailDrawer({taskId,onClose}:{taskId:string;onClose
   },[onClose])
   if(!task)return null
   const linked=(task.workItemIds??[]).flatMap(id=>{const item=state.workBoard.items.find(i=>i.id===id);return item?[item]:[]})
-  const people=state.contributions.filter(c=>c.taskId===task.id&&c.contributionPercent>0&&state.members.some(m=>m.id===c.memberId&&(m.active||m.includeContributionWhenInactive||m.id===task.contributionLeaderId))).flatMap(c=>{const member=state.members.find(m=>m.id===c.memberId);return member?[{member,percent:c.contributionPercent}]:[]})
+  const people=state.contributions.filter(c=>c.taskId===task.id&&c.contributionPercent>0&&contributionMembersForTask(task,state.members).some(m=>m.id===c.memberId)).flatMap(c=>{const member=state.members.find(m=>m.id===c.memberId);return member?[{member,percent:c.contributionPercent}]:[]})
   const text=(label:string,value:string,wide=false)=>{
     const content=value.trim()||'미입력'
     const long=content.length>160||content.split('\n').length>3

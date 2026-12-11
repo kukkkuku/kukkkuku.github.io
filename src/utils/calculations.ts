@@ -141,6 +141,15 @@ export function getPersonalPerformanceGrade(
   return getContribution(contributions, taskId, memberId)?.personalPerformanceGrade ?? null
 }
 
+// 기여도 합계·참여자 표시는 평가 순위 대상(활성 팀원)과 구분한다.
+export function contributionMembersForTask(task: Task, members: TeamMember[]): TeamMember[] {
+  return members.filter(m => m.active || m.includeContributionWhenInactive || m.id === task.contributionLeaderId || /팀장|^leader$/i.test(m.role.replace(/\s/g,'')))
+}
+
+export function taskContributionTotal(task: Task, members: TeamMember[], contributions: Contribution[]): number {
+  return getTaskContributionSum(contributions, task.id, new Set(contributionMembersForTask(task,members).map(m=>m.id)))
+}
+
 export function getTaskContributionSum(
   contributions: Contribution[],
   taskId: string,

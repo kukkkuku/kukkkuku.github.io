@@ -16,7 +16,8 @@ import {
   getContribution,
   getContributionPercent,
   getEffectiveContributionPercent,
-  getTaskContributionSum,
+  taskContributionTotal,
+  contributionMembersForTask,
   isContributionSumValid,
   gradeText,
   IMPORTANCE_SCORE,
@@ -265,9 +266,8 @@ export default function EvaluationResults() {
         if (activeMembers.every((m) => getContributionPercent(contributions, t.id, m.id) === 0))
           list.push({ title: '기여자 없음', desc: `${quoted(t.name)} -- 기여도를 넣은 팀원이 없어 이 과제 점수가 아무에게도 반영되지 않습니다` })
       })
-    const activeIds = new Set(activeMembers.map((m) => m.id))
     const badSum = tasks.filter((t) => {
-      const sum = getTaskContributionSum(contributions, t.id, activeIds)
+      const sum = taskContributionTotal(t,members,contributions)
       return sum > 0 && !isContributionSumValid(sum)
     })
     if (badSum.length > 0)
@@ -295,7 +295,7 @@ export default function EvaluationResults() {
       if (avgWl >= 72) list.push({ title: '과부하 위험', desc: `${r.member.name} -- 업무량 ${Math.round(avgWl)}/100, ${participated.length}개 과제 병행` })
     })
     return list
-  }, [tasks, activeMembers, contributions, results, prevGradeByMember])
+  }, [tasks, activeMembers, members, contributions, results, prevGradeByMember])
 
   // 확정 전에 짚을 것(점수에 영향을 주는 것만): 종류별 건수
   const checkIssues = useMemo(() => {
@@ -495,7 +495,7 @@ export default function EvaluationResults() {
                   </thead>
                   <tbody>
                     {taskScores.map(({ task, score }) => {
-                      const participants = activeMembers
+                      const participants = contributionMembersForTask(task,members)
                         .map((m) => ({ m, pct: getContributionPercent(contributions, task.id, m.id) }))
                         .filter((x) => x.pct > 0)
                       const mine = selected ? participants.some((x) => x.m.id === selected.member.id) : true
@@ -544,14 +544,15 @@ export default function EvaluationResults() {
                                   const idx = idxOf(m.id)
                                   const isSel = selected?.member.id === m.id
                                   // 고른 사람은 「전체」 때와 같은 연한 색 그대로, 나머지는 회색
-                                  const bg = !selected || isSel ? pastelForIndex(idx) : 'rgba(0,0,0,0.05)'
-                                  const fg = !selected || isSel ? pastelTextForIndex(idx) : 'rgba(0,0,0,0.4)'
+                                  const bg = m.active && (!selected || isSel) ? pastelForIndex(idx) : 'rgba(0,0,0,0.07)'
+                                  const fg = m.active && (!selected || isSel) ? pastelTextForIndex(idx) : 'rgba(0,0,0,0.5)'
                                   return (
                                     <div
                                       key={m.id}
                                       className="flex min-w-0 items-center justify-center overflow-hidden border-r border-white/70 px-1 last:border-0"
                                       style={{ width: `${pct}%`, background: bg }}
-                                      title={`${m.name} ${pct}%`}
+                                      title={`${m.name} ${pct}%${m.active?'':' · 비활성'}`}
+                                      data-inactive-contributor={!m.active||undefined}
                                     >
                                       {/* 좁으면 이름이 먼저 줄고 %는 늘 보이게 */}
                                       <span className="flex min-w-0 items-baseline gap-1 whitespace-nowrap text-[length:calc(12px*var(--ui-fs,1))] tabular-nums" style={{ color: fg, fontWeight: isSel ? 700 : 500 }}>
@@ -565,6 +566,7 @@ export default function EvaluationResults() {
                             ) : (
                               <div className={`flex h-6 items-center justify-center rounded-[6px] bg-orange-50 text-[length:calc(12.5px*var(--ui-fs,1))] font-semibold text-warning ${dim}`}>기여자 미등록</div>
                             )}
+                            {participants.some(p=>!p.m.active)&&<p className="mt-1 flex flex-wrap gap-x-2 text-[11px] text-label-2">{participants.filter(p=>!p.m.active).map(({m,pct})=><span key={m.id} className="rounded bg-black/[0.05] px-1.5 py-0.5">{m.name} {pct}% · 비활성</span>)}</p>}
                             {note && <p className="mt-1 truncate text-xs text-label-2" title={note}>{note}</p>}
                           </td>
                           {selected && (
