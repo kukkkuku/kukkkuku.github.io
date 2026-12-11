@@ -593,9 +593,9 @@ export default function WorkspaceLanding() {
               )}
             </button>
 
-            {/* 연도 탭: 이 팀의 연도별 평가 개수를 한눈에(과제 입력과 같은 연도가 바뀜). 다른 연도는 오른쪽 달력에서 */}
+            {/* 연도 탭: 이 팀의 연도별 평가 개수를 한눈에(과제 입력과 같은 연도가 바뀜). 추가 버튼은 마지막 연도 탭 바로 옆 */}
             <div className="mt-6 flex h-[38px] w-full min-w-0 items-center gap-2 rounded-t-[10px] px-2 [background:var(--tabbar-bg,rgb(0_0_0/0.04))]">
-              <div role="tablist" aria-label="평가 연도" className="flex h-[38px] min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
+              <div role="tablist" aria-label="평가 연도" className="flex h-[38px] min-w-0 items-center gap-0.5 overflow-x-auto">
                 {tabYears.map((year) => {
                   const count = teamWorkspaces.filter((w) => w.evaluationYear === year).length
                   const selected = year === appYear
@@ -614,7 +614,7 @@ export default function WorkspaceLanding() {
                   )
                 })}
               </div>
-              <span title="평가 연도 탭 추가">
+              <span className="shrink-0" title="평가 연도 탭 추가">
                 <YearPicker year={appYear} onChange={addYear} addLabel="연도" yearsWithData={new Set(teamWorkspaces.map((w) => w.evaluationYear))} />
               </span>
             </div>
