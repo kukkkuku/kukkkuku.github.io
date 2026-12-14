@@ -90,6 +90,7 @@ export function reportReviewToTasks(lines:ReportExcelLine[],source:WorkReportRow
       // 담당자와 팀은 전용 필드에서 출력한다.
       for(const col of ['N','O','P','Q','R'])delete task.ow![col]
       task.ow!.H=String(v[7]??'')
+      task.ow!.C=String(v[2]??'')
       result.set(key,task)
     }
     task.excelIds.push(line.id)

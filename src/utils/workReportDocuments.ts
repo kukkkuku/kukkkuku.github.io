@@ -1,4 +1,5 @@
 import { accountScope } from './accountScope'
+import type { ReportImportAudit } from './workReportDataImport'
 import type { ReportEdits, WorkReportRow } from './workReport'
 import type { PptReportTemplate } from './pptReportTemplate'
 import type { ReportReviewEdits } from './workReportReview'
@@ -6,6 +7,7 @@ import type { ReportFileKind } from './workReportAnnual'
 import { readReportTemplate, type ReportTemplate } from './workReportExcel'
 
 export interface ReportDocument {
+  importAudit?:ReportImportAudit
   id:string; year:number; kind:ReportFileKind; storageBase:string; updatedAt:string
   ppt:PptReportTemplate|null; sourceRows:WorkReportRow[]; edits:ReportEdits; review:ReportReviewEdits; excluded:string[]; templateName:string|null
 }
