@@ -18,6 +18,7 @@ export interface AccessUser {
   name: string
   role: AccessRole
   team: string
+  grade?: string // 직급: 접근 권한 역할과 별도
   memo?: string
   addedBy?: string // 팀원 탭에서 추가한 사람(팀장은 자기가 추가한 사람만 보고 관리)
   sendTo?: string // 초대 메일 받는 곳(비우면 로그인 Gmail)
@@ -159,7 +160,7 @@ export async function refreshAccess(id = getAccessSheetId()): Promise<AccessData
 }
 const DATE_LIKE = /^\d{4}-\d{2}-\d{2}/
 async function readSheet(id: string): Promise<AccessData & { userRows: number; linkRows: number; userNameFirst: boolean }> {
-  const { title, values } = await fetchValues(id, [`'${USERS_TAB}'!A1:I`, `'${LINKS_TAB}'!A2:C`])
+  const { title, values } = await fetchValues(id, [`'${USERS_TAB}'!A1:J`, `'${LINKS_TAB}'!A2:C`])
   const [raw = [], l = []] = values
   const userNameFirst = (raw[0]?.[0] ?? '').trim() === '이름' && (raw[0]?.[1] ?? '').trim() === '이메일'
   const u = raw.slice(1).map((r) => userNameFirst ? [r[1] ?? '', r[0] ?? '', ...r.slice(2)] : r)
@@ -180,6 +181,7 @@ async function readSheet(id: string): Promise<AccessData & { userRows: number; l
       role: ROLE_WORDS[(r[2] ?? '').trim()] ?? 'member',
       team: (r[3] ?? '').trim(),
       memo: (r[4] ?? '').trim(),
+      grade: (r[raw[0]?.indexOf('직급')>=0?raw[0].indexOf('직급'):9]??'').trim(),
       addedBy: norm(r[5]),
       // 받는 메일 칸에 날짜가 들어가 있으면(칸이 한 칸 밀려 적힌 경우) 메일로 보지 않고 「초대 보냄」으로 읽는다
       sendTo: DATE_LIKE.test((r[6] ?? '').trim()) ? '' : (r[6] ?? '').trim(),
@@ -193,7 +195,7 @@ async function readSheet(id: string): Promise<AccessData & { userRows: number; l
 }
 
 // ---- 앱에서 고쳐 저장
-const userRow = (u: AccessUser) => [norm(u.email), u.name.trim(), ROLE_WORD[u.role], u.team.trim(), (u.memo ?? '').trim(), norm(u.addedBy), (u.sendTo ?? '').trim(), (u.invitedAt ?? '').trim(), u.sheetShare ?? '']
+const userRow = (u: AccessUser) => [norm(u.email), u.name.trim(), ROLE_WORD[u.role], u.team.trim(), (u.memo ?? '').trim(), norm(u.addedBy), (u.sendTo ?? '').trim(), (u.invitedAt ?? '').trim(), u.sheetShare ?? '', (u.grade??'').trim()]
 const userSig = (x: AccessUser[]) => JSON.stringify(x.map(userRow))
 const linkSig = (x: AccessLink[]) => JSON.stringify(x.map((l) => [l.team.trim(), l.url.trim(), l.note.trim()]))
 export const sameAccess = (a: { users: AccessUser[]; links: AccessLink[] }, b: { users: AccessUser[]; links: AccessLink[] }) =>
@@ -213,6 +215,7 @@ export function describeChanges(before: { users: AccessUser[]; links: AccessLink
       if (o.role !== u.role) ch.push(`역할 ${ROLE_WORD[o.role]} → ${ROLE_WORD[u.role]}`)
       if (o.team !== u.team.trim()) ch.push(`팀 ${o.team || '(없음)'} → ${u.team.trim() || '(없음)'}`)
       if (o.name !== u.name.trim()) ch.push(`이름 ${o.name || '(없음)'} → ${u.name.trim() || '(없음)'}`)
+      if ((o.grade??'')!==(u.grade??'').trim()) ch.push(`직급 ${o.grade||'미입력'} → ${u.grade||'미입력'}`)
       if ((o.memo ?? '') !== (u.memo ?? '').trim()) ch.push('메모')
       if (ch.length) out.push(`변경: ${who(u)} · ${ch.join(' · ')}`)
     }
@@ -281,7 +284,7 @@ async function writeAccess(
       return fresh.userNameFirst ? [row[1], row[0], ...row.slice(2)] : row
     }),
     fresh.userRows,
-    9,
+    10,
   )
   const lRows = pad(
     [
@@ -292,8 +295,8 @@ async function writeAccess(
     3,
   )
   await writeValues(base.id, [
-    { range: `'${USERS_TAB}'!F1:I1`, values: [['추가한 사람', '받는 메일', '초대 보냄', '시트 권한']] },
-    ...(uRows.length ? [{ range: `'${USERS_TAB}'!A2:I${uRows.length + 1}`, values: uRows }] : []),
+    { range: `'${USERS_TAB}'!F1:J1`, values: [['추가한 사람', '받는 메일', '초대 보냄', '시트 권한', '직급']] },
+    ...(uRows.length ? [{ range: `'${USERS_TAB}'!A2:J${uRows.length + 1}`, values: uRows }] : []),
     ...(lRows.length ? [{ range: `'${LINKS_TAB}'!A2:C${lRows.length + 1}`, values: lRows }] : []),
   ])
   try {
@@ -373,7 +376,7 @@ export function sharedSheetFor(email: string | null | undefined): { url: string;
 // 관리자가 처음 한 번: 머리글과 지금 아는 값으로 시트를 만든다(만든 사람 드라이브에).
 export async function createAccessSheet(opts: { adminEmail: string; leaders: string[]; sheetLink: string }): Promise<string> {
   const users: string[][] = [
-    ['이메일', '이름', '역할', '팀', '메모', '추가한 사람', '받는 메일', '초대 보냄', '시트 권한'],
+    ['이메일', '이름', '역할', '팀', '메모', '추가한 사람', '받는 메일', '초대 보냄', '시트 권한', '직급'],
     [opts.adminEmail, '', '관리자', '', '처음 만든 사람'],
     ...opts.leaders.filter((e) => norm(e) !== norm(opts.adminEmail)).map((e) => [e, '', '팀장', '', '']),
   ]

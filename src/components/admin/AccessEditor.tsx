@@ -223,7 +223,7 @@ export default function AccessEditor({
                 <th className="w-[14%] px-2 py-1 font-medium">이름</th>
                 <th className="w-[13%] px-2 py-1 font-medium">역할</th>
                 <th className="w-[18%] px-2 py-1 font-medium">팀</th>
-                <th className="px-2 py-1 font-medium">메모</th>
+                <th className="w-24 px-2 py-1 font-medium">직급</th><th className="px-2 py-1 font-medium">메모</th>
                 <th className="w-8" />
               </tr>
             </thead>
@@ -257,7 +257,7 @@ export default function AccessEditor({
                       <input value={u.team} onChange={(e) => setUser(i, { team: e.target.value })} list="access-teams" className={input} />
                     </td>
                     <td className="py-0.5">
-                      <input value={u.memo ?? ''} onChange={(e) => setUser(i, { memo: e.target.value })} className={input} />
+                      <input aria-label={`${u.name||'사용자'} 직급`} value={u.grade??''} onChange={e=>setUser(i,{grade:e.target.value})} placeholder="직급 입력" className={input}/></td><td className="py-0.5"><input value={u.memo ?? ''} onChange={(e) => setUser(i, { memo: e.target.value })} className={input} />
                     </td>
                     <td className="py-0.5 text-center">
                       <button

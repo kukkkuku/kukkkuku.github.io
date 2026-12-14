@@ -294,8 +294,8 @@ export default function MembersPanel({
   // 초대 메일 창: 고른 사람들(도구 줄) 또는 한 사람(표의 「초대하기」)
   const [inviteFor, setInviteFor] = useState<AccessUser[] | null>(null)
   // ---- 표 열: 끌어서 폭 조절(이 브라우저에 기억) · 받는 메일 열은 켜고 끔 · 메일 쓰는 동안은 이름 · 계정 · e-mail만
-  type ColKey = 'name' | 'email' | 'sendTo' | 'team' | 'role' | 'addedBy' | 'invited' | 'share'
-  const COL_LABEL: Record<ColKey, string> = { name: '이름', email: '계정(Gmail)', sendTo: 'e-mail', team: '팀', role: '역할', addedBy: '추가한 사람', invited: '초대', share: '시트 권한' }
+  type ColKey = 'grade' | 'name' | 'email' | 'sendTo' | 'team' | 'role' | 'addedBy' | 'invited' | 'share'
+  const COL_LABEL: Record<ColKey, string> = { grade:'직급', name: '이름', email: '계정(Gmail)', sendTo: 'e-mail', team: '팀', role: '역할', addedBy: '추가한 사람', invited: '초대', share: '시트 권한' }
   const [widths, setWidths] = useState<Record<string, number>>(() => {
     try {
       return JSON.parse(localStorage.getItem('members-col-w') ?? '{}')
@@ -303,7 +303,7 @@ export default function MembersPanel({
       return {}
     }
   })
-  const DEF_W: Record<ColKey, number> = { name: 96, email: 150, sendTo: 290, team: 130, role: 100, addedBy: 120, invited: 120, share: 120 }
+  const DEF_W: Record<ColKey, number> = { grade:96, name: 96, email: 150, sendTo: 290, team: 130, role: 100, addedBy: 120, invited: 120, share: 120 }
   // 메일 쓰는 동안은 왼쪽이 좁아 세 열을 알맞게 줄인다(끌어 바꾼 폭은 그대로 우선)
   const colW = (k: ColKey) => widths[k] ?? DEF_W[k]
   function resizeStart(e: React.MouseEvent, k: ColKey) {
@@ -345,7 +345,7 @@ export default function MembersPanel({
       // 기억 못 해도 지금은 반영
     }
   }
-  const cols: ColKey[] = ['name', 'email', ...(mailCol ? ['sendTo'] : []), 'team', 'role', ...(isAdmin && !leaderView && scope !== 'all' ? ['addedBy'] : []), 'invited', ...(isAdmin && scope ? ['share'] : [])] as ColKey[]
+  const cols: ColKey[] = ['name', 'email', ...(mailCol ? ['sendTo'] : []), 'team', 'grade', 'role', ...(isAdmin && !leaderView && scope !== 'all' ? ['addedBy'] : []), 'invited', ...(isAdmin && scope ? ['share'] : [])] as ColKey[]
   const cell = (u: AccessUser, k: ColKey) => {
     // 팀장: 보이는 우리 팀 팀원은 이름 · 팀(옮기기) · Gmail을 고칠 수 있다
     const mine = isAdmin || u.addedBy === me || (u.role === 'member' && !!u.team && (u.team === evalTeam || u.team === myTeam))
@@ -379,6 +379,8 @@ export default function MembersPanel({
             />
           )
         return mine ? <CellInput value={u.team} placeholder="—" disabled={busy} onSave={(v) => saveField(u, { team: v }, `팀: ${logWho(u)} → ${v || '(없음)'}`)} /> : u.team || '—'
+      case 'grade':
+        return mine ? <CellInput value={u.grade??''} placeholder="직급 입력" disabled={busy} onSave={(v)=>saveField(u,{grade:v},`직급: ${logWho(u)} → ${v||'미입력'}`)}/> : u.grade||'—'
       case 'role':
         // 역할은 관리자만 바꾼다(자기 자신은 못 바꿈 -- 관리자가 없어지지 않게)
         return isAdmin && u.email !== me ? (

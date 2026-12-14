@@ -131,7 +131,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
   for(const p of access?.users??[])if(p.name&&(p.team||isReportDirector(p.name,{Q:p.memo??''}))){
     const team=canonicalReportTeam(p.team||'디자인연구소'),key=`${normalizeReportTeam(team)}|${p.name}`
     const title=isReportDirector(p.name,findReportPerson([...supplementalPeople.values()],p.name,team)?.info)?'연구소장':p.memo?.match(/연구소장|실장|팀장/)?.[0]??(p.role==='leader'?'팀장':'팀원')
-    const grade=p.memo?.match(/G[4-7]|대리|과장|차장|부장|상무|전무/)?.[0]
+    const grade=p.grade?.trim()||p.memo?.match(/G[1-9]|사원|주임|대리|과장|차장|부장|상무|전무/)?.[0]
     const mapped=grade?({G4:'대리',G5:'과장',G6:'차장',G7:'부장'} as Record<string,string>)[grade]??grade:''
     personMap.set(key,{name:p.name,team,info:{...(isReportDirector(p.name,{Q:title})?findReportPerson([...supplementalPeople.values()],p.name,team)?.info:supplementalPeople.get(key)?.info),Q:title,...(mapped?{P:mapped}:{})}})
   }
