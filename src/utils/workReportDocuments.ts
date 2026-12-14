@@ -15,7 +15,7 @@ const listKey=()=>`work-report-documents:v1:${accountScope()}`
 const activeKey=()=>`${listKey()}:active`
 export const reportDocumentId=(year:number,kind:ReportFileKind)=>`${year}:${kind}`
 export function readReportDocuments():ReportDocument[]{
-  try{const value=JSON.parse(localStorage.getItem(listKey())??'[]');return Array.isArray(value)?value.filter(d=>d&&Number.isInteger(d.year)&&['plan','actual'].includes(d.kind)&&Array.isArray(d.sourceRows)&&d.edits&&d.review&&Array.isArray(d.excluded)).sort((a,b)=>b.year-a.year||a.kind.localeCompare(b.kind)):[]}catch{return []}
+  try{const value=JSON.parse(localStorage.getItem(listKey())??'[]');return Array.isArray(value)?value.filter(d=>d&&Number.isInteger(d.year)&&['plan','actual'].includes(d.kind)&&Array.isArray(d.sourceRows)&&d.edits&&d.review&&Array.isArray(d.excluded)).sort((a,b)=>b.year-a.year||b.updatedAt.localeCompare(a.updatedAt)||a.kind.localeCompare(b.kind)):[]}catch{return []}
 }
 export function activeReportDocument():ReportDocument|null{
   try{return readReportDocuments().find(d=>d.id===localStorage.getItem(activeKey()))??null}catch{return null}
@@ -24,7 +24,7 @@ export function markReportDocument(id:string){localStorage.setItem(activeKey(),i
 export function saveReportDocument(document:ReportDocument){
   const next=[...readReportDocuments().filter(d=>d.id!==document.id),document]
   localStorage.setItem(listKey(),JSON.stringify(next));markReportDocument(document.id)
-  return next.sort((a,b)=>b.year-a.year||a.kind.localeCompare(b.kind))
+  return next.sort((a,b)=>b.year-a.year||b.updatedAt.localeCompare(a.updatedAt)||a.kind.localeCompare(b.kind))
 }
 export function reportDocumentFingerprint(document:Pick<ReportDocument,'year'|'kind'|'ppt'|'sourceRows'|'edits'|'review'|'excluded'|'templateName'>){
   return JSON.stringify([document.year,document.kind,document.ppt,document.sourceRows,document.edits,document.review,document.excluded,document.templateName])

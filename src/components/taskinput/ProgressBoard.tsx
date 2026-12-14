@@ -2798,7 +2798,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
 
       {/* 진척률: 같은 연도 · 고친 내용으로 센다(추진현황 화면은 숨겨 두고 그대로 유지) */}
       {view === 'rate' && <ProgressRate data={data} drafts={drafts} l1s={l1s} asOfDefault={currentKey} />}
-      {view === 'report' && <WorkReport key={reportSourceKey(data)} onCreateProgress={startProgressCreation} data={data} drafts={drafts} l1s={l1s} />}
+      {view === 'report' && <WorkReport key={reportSourceKey(data)} onReadProgress={data.spreadsheetId&&!data.local?()=>readFromSheet(data.spreadsheetId!,data.year??now.getFullYear(),data.tabTitle):undefined} onCreateProgress={startProgressCreation} data={data} drafts={drafts} l1s={l1s} />}
       <div className={view !== 'progress' ? 'hidden' : ''}>
         {statusBar}
         {/* 연도 ▾ + L1 탭(우클릭 = 숨기기 · 이 그룹만 보기, 끝의 +로 추가) + 오른쪽 그룹 숨기기 */}
