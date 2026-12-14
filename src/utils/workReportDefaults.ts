@@ -15,7 +15,7 @@ export function reportRowDefaults(row:WorkReportRow,people:ReportPerson[],metric
   for(const name of splitReportPeople(row.assignees)){
     const source=findReportPerson(people,name,row.team)
     const director=isReportDirector(name,source?.info)||isReportDirector(name,peopleInfo[name])
-    peopleInfo[name]=reportPersonDefaults({...source?.info,...Object.fromEntries(REASON_COLS.map(([col])=>[col,ow[col]])),...peopleInfo[name],L:ow.L,M:director?(peopleInfo[name]?.M??source?.info.M??''):(ow.M??peopleInfo[name]?.M??source?.info.M??''),...(director?{P:peopleInfo[name]?.P||source?.info.P||'',Q:'연구소장',R:peopleInfo[name]?.R||source?.info.R||'점검'}:{})})
+    peopleInfo[name]=reportPersonDefaults({...source?.info,...Object.fromEntries(REASON_COLS.map(([col])=>[col,ow[col]])),...peopleInfo[name],P:peopleInfo[name]?.P||source?.info.P||'',L:ow.L,M:director?(peopleInfo[name]?.M??source?.info.M??''):(ow.M??peopleInfo[name]?.M??source?.info.M??''),...(director?{P:peopleInfo[name]?.P||source?.info.P||'',Q:'연구소장',R:peopleInfo[name]?.R||source?.info.R||'점검'}:{})})
   }
   const area=row.area.replace(/\s/g,'')
   const categoryArea=row.category.match(/브랜드\s*디자인|제품\s*디자인|SW\s*디자인|ESG\s*과제/)?.[0].replace(/\s/g,'')??''

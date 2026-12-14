@@ -14,6 +14,8 @@ export function reportOfficeForTeam(team:string,people:ReportPerson[]=[]):string
 export function isProductOfficeHead(name:string):boolean{return normalizeReportName(name)==='김용진'}
 export function reportTeamAssignees(team:string,people:ReportPerson[]):ReportPerson[]{
   const key=normalizeReportTeam(team)
-  const rank=(p:ReportPerson)=>{const grade=p.info.P??'';const g=grade.match(/G(\d+)/i);if(g)return Number(g[1]);return [['사원',1],['주임',2],['대리',4],['과장',5],['차장',6],['부장',7],['상무',8],['전무',9]].find(([label])=>grade.includes(String(label)))?.[1] as number??100}
-  return people.filter(p=>normalizeReportTeam(p.team)===key&&!isReportDirector(p.name,p.info)&&!isProductOfficeHead(p.name)).sort((a,b)=>rank(a)-rank(b)||a.name.localeCompare(b.name,'ko'))
+
+  return people.filter(p=>normalizeReportTeam(p.team)===key&&!isReportDirector(p.name,p.info)&&!isProductOfficeHead(p.name)).sort((a,b)=>reportPersonRank(a)-reportPersonRank(b)||a.name.localeCompare(b.name,'ko'))
 }
+
+export const reportPersonRank=(p:ReportPerson)=>{const grade=p.info.P??'';const g=grade.match(/G(\d+)/i);if(g)return Number(g[1]);return [['사원',1],['주임',2],['대리',4],['과장',5],['차장',6],['부장',7],['상무',8],['전무',9]].find(([label])=>grade.includes(String(label)))?.[1] as number??100}

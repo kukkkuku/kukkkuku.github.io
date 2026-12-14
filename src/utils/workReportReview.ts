@@ -89,7 +89,7 @@ export function reportReviewToTasks(lines:ReportExcelLine[],source:WorkReportRow
     let task=result.get(key)
     if(!task){
       const ow={...Object.fromEntries(Array.from({length:20},(_,i)=>i+8).map(col=>[columnName(col),reportCellText(v[col],col)])),...original?.ow,...common?.[`list:${line.id}`],...Object.fromEntries([8,9,10,11,12].map(col=>[columnName(col),reportCellText(v[col],col)]))}
-      task={key:`list:${line.id}`,sourceKey:line.sourceKey,excelIds:[],sourceRow:original?.sourceRow??0,area:String(v[1]??''),category:String(v[3]??''),group:String(v[4]??''),task:String(v[5]??''),type:String(v[6]??''),team:canonicalReportTeam(String(v[13]??'')),assignees:'',status:original?.status??'',planStart:dates[0],planMid:dates[1],planEnd:dates[2],actualStart:dates[3],actualMid:dates[4],actualEnd:dates[5],months:original?.months??[],focus:original?.focus,sourceNote:original?.sourceNote,ow,assigneesInitialized:common?.[`list:${line.id}`]?._assigneesInitialized!==undefined?common[`list:${line.id}`]._assigneesInitialized==='1':original?.assigneesInitialized,officeManual:common?.[`list:${line.id}`]?._officeManual!==undefined?common[`list:${line.id}`]._officeManual==='1':original?.officeManual,peopleInfo:{}}
+      task={key:`list:${line.id}`,sourceKey:line.sourceKey,excelIds:[],sourceRow:original?.sourceRow??0,area:String(v[1]??''),category:String(v[3]??''),group:String(v[4]??''),task:String(v[5]??''),type:String(v[6]??''),team:canonicalReportTeam(String(v[13]??'')),assignees:'',status:original?.status??'',planStart:dates[0],planMid:dates[1],planEnd:dates[2],actualStart:dates[3],actualMid:dates[4],actualEnd:dates[5],months:original?.months??[],focus:original?.focus,sourceNote:original?.sourceNote,ow,assigneeOrderManual:common?.[`list:${line.id}`]?._assigneeOrderManual!==undefined?common[`list:${line.id}`]._assigneeOrderManual==='1':original?.assigneeOrderManual,assigneesInitialized:common?.[`list:${line.id}`]?._assigneesInitialized!==undefined?common[`list:${line.id}`]._assigneesInitialized==='1':original?.assigneesInitialized,officeManual:common?.[`list:${line.id}`]?._officeManual!==undefined?common[`list:${line.id}`]._officeManual==='1':original?.officeManual,peopleInfo:{}}
       // 담당자와 팀은 전용 필드에서 출력한다.
       for(const col of ['N','O','P','Q','R'])delete task.ow![col]
       task.ow!.H=String(v[7]??'')
@@ -104,7 +104,7 @@ export function reportReviewToTasks(lines:ReportExcelLine[],source:WorkReportRow
       task.peopleInfo![person]=Object.fromEntries([11,12,...Array.from({length:13},(_,i)=>i+15)].map(col=>[columnName(col),reportCellText(v[col],col)]))
     }
   }
-  return [...result.values()].map(row=>({...row,reviewers:{officeHead:lines.some(line=>line.supervisor&&line.sourceKey.replace(/:team:.*$/,'')===row.sourceKey.replace(/:team:.*$/,'')&&isProductOfficeHead(String(line.values[14]??''))),director:lines.some(line=>line.supervisor&&line.sourceKey.replace(/:team:.*$/,'')===row.sourceKey.replace(/:team:.*$/,'')&&isReportDirector(String(line.values[14]??''),{Q:String(line.values[16]??'')}))}}))
+  return [...result.values()].map(row=>({...row,peopleInfo:{...row.peopleInfo,...Object.fromEntries(lines.filter(line=>line.supervisor&&line.sourceKey.replace(/:team:.*$/,'')===row.sourceKey.replace(/:team:.*$/,'')).map(line=>[String(line.values[14]??''),Object.fromEntries(Array.from({length:17},(_,i)=>i+11).filter(col=>col!==14).map(col=>[columnName(col),reportCellText(line.values[col],col)]))]))},reviewers:{officeHead:lines.some(line=>line.supervisor&&line.sourceKey.replace(/:team:.*$/,'')===row.sourceKey.replace(/:team:.*$/,'')&&isProductOfficeHead(String(line.values[14]??''))),director:lines.some(line=>line.supervisor&&line.sourceKey.replace(/:team:.*$/,'')===row.sourceKey.replace(/:team:.*$/,'')&&isReportDirector(String(line.values[14]??''),{Q:String(line.values[16]??'')}))}}))
 }
 export function editReportListRow(lines:ReportExcelLine[],review:ReportReviewEdits,original:ReportListRow,edited:WorkReportRow):ReportReviewEdits{
   const existing=lines.filter(line=>original.excelIds.includes(line.id)),used=new Set<string>()
@@ -128,7 +128,7 @@ export function editReportListRow(lines:ReportExcelLine[],review:ReportReviewEdi
     for(const kind of ['officeHead','director'] as const){
       const existingHeads=heads.filter(line=>kind==='officeHead'?isProductOfficeHead(String(line.values[14]??'')):isReportDirector(String(line.values[14]??''),{Q:String(line.values[16]??'')}))
       if(!edited.reviewers[kind]){existingHeads.forEach(line=>removed.add(line.id));continue}
-      if(existingHeads.length){active.push(existingHeads[0].id);existingHeads.slice(1).forEach(line=>removed.add(line.id))}
+      if(existingHeads.length){const values=reportReviewerValues(edited,kind);patches[existingHeads[0].id]={...patches[existingHeads[0].id],...Object.fromEntries(values.slice(11,28).map((v,i)=>[i+11,String(v??'')]))};active.push(existingHeads[0].id);existingHeads.slice(1).forEach(line=>removed.add(line.id))}
       else{const id=`manual:reviewer:${crypto.randomUUID()}`;added.push({id,sourceKey:original.sourceKey,values:reportReviewerValues(edited,kind),supervisor:true,reviewer:kind});active.push(id)}
     }
     const headIds=new Set([...heads.map(line=>line.id),...active])
@@ -137,5 +137,5 @@ export function editReportListRow(lines:ReportExcelLine[],review:ReportReviewEdi
     const at=Math.max(-1,...without.map((id,index)=>groupParticipants.has(id)&&!removed.has(id)?index:-1))
     without.splice(at+1,0,...active);order.splice(0,order.length,...without)
   }
-  return {...review,patches,added,removed:[...removed],order,common:{...review.common,...Object.fromEntries(replacements.map(id=>[`list:${id}`,{...edited.ow,_officeManual:edited.officeManual?'1':'0',_assigneesInitialized:edited.assigneesInitialized?'1':'0'}]))}}
+  return {...review,patches,added,removed:[...removed],order,common:{...review.common,...Object.fromEntries(replacements.map(id=>[`list:${id}`,{...edited.ow,_officeManual:edited.officeManual?'1':'0',_assigneeOrderManual:edited.assigneeOrderManual?'1':'0',_assigneesInitialized:edited.assigneesInitialized?'1':'0'}]))}}
 }

@@ -7,6 +7,7 @@ export interface WorkReportRow {
   reviewers?:{officeHead:boolean;director:boolean}
   officeManual?:boolean
   assigneesInitialized?:boolean
+  assigneeOrderManual?:boolean
   peopleInfo?: Record<string,Record<string,string>>
   focus?: boolean
   sourceNote?: string
