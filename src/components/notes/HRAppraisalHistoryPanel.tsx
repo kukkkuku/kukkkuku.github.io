@@ -34,7 +34,7 @@ type AuxKey = (typeof AUX_KEYS)[number]['key']
 export default function HRAppraisalHistoryPanel({ member }: { member: TeamMember }) {
   const { dispatch } = useAppState()
   const { profile, upsertAppraisal, deleteAppraisal, upsertSimulationAppraisal, deleteSimulationAppraisal } = useTeamProfile()
-  const [view,setView]=useState<'actual'|'simulation'>('actual')
+  const [view,setView]=useState<'actual'|'simulation'>('simulation')
   const currentYear=appraisalCalendar().year
   const assumptions=(profile.simulationAppraisals ?? []).filter(r=>r.memberId===member.id)
   const projection=simulationAppraisalView(profile).filter(r=>r.memberId===member.id)
@@ -109,8 +109,8 @@ export default function HRAppraisalHistoryPanel({ member }: { member: TeamMember
   return (
     <div>
       <div role="tablist" aria-label="평가 이력 구분" className="mb-3 flex gap-1 rounded-control bg-subtle p-1">
-        <button type="button" role="tab" aria-selected={view==='actual'} onClick={()=>setView('actual')} className={`rounded-control px-3 py-1.5 text-xs ${view==='actual'?'bg-white font-semibold shadow-control':'text-label-2'}`}>실제 평가 이력</button>
         <button type="button" role="tab" aria-selected={view==='simulation'} onClick={()=>setView('simulation')} className={`rounded-control px-3 py-1.5 text-xs ${view==='simulation'?'bg-white font-semibold shadow-control':'text-label-2'}`}>시뮬레이션 가정</button>
+        <button type="button" role="tab" aria-selected={view==='actual'} onClick={()=>setView('actual')} className={`rounded-control px-3 py-1.5 text-xs ${view==='actual'?'bg-white font-semibold shadow-control':'text-label-2'}`}>실제 평가 이력</button>
       </div>
       {view==='actual'?<p className="text-xs text-label-2">{currentYear}년까지의 실제 평가입니다. 미래 가정값은 별도로 보관합니다.</p>:<>
       <div className="flex flex-wrap items-center gap-x-1 gap-y-1 text-[length:calc(14px*var(--ui-fs,1))] text-label-2">
