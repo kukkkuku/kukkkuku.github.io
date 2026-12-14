@@ -7,7 +7,9 @@ import FileChip from '../ui/FileChip'
 import { readOWProgressSource } from '../../utils/workReportImport'
 import type { WorkReportRow } from '../../utils/workReport'
 import { validateWorkReportProgress } from '../../utils/workReportProgress'
-import type { ReportScheduleField } from '../../utils/reportSchedule'
+import { REPORT_SCHEDULE_FIELDS, type ReportScheduleField } from '../../utils/reportSchedule'
+import { previewReportYearChange, reportScheduleYears, type ScheduleScope } from '../../utils/reportScheduleBatch'
+import Select from '../ui/Select'
 
 export type Carry = 'open' | 'all' | 'structure'
 export interface NewYearOptions {
@@ -33,10 +35,26 @@ export default function NewYearDialog({defaultYear,taken,sheetTaken,inheritFrom,
   const plan=plans.find(p=>p.year===year)
   const [corrections,setCorrections]=useState<Record<string,Partial<Record<ReportScheduleField,string>>>>({})
   const [issueLimit,setIssueLimit]=useState(20)
+  const [yearScope,setYearScope]=useState<ScheduleScope>('plan')
+  const [yearChoice,setYearChoice]=useState(0)
+  const [batchUndo,setBatchUndo]=useState<{scope:string;title:string;entries:{key:string;field:ReportScheduleField;before?:string;after:string}[]}|null>(null)
   const sourceRows=mode==='current'?currentRows:mode==='excel'?excel?.rows:mode==='plan'?plan?.rows:undefined
   const correctionKey=(index:number,row:WorkReportRow)=>`${mode}:${year}:${index}:${row.key}`
   const checkedRows=useMemo(()=>sourceRows?.map((row,index)=>({...row,...corrections[`${mode}:${year}:${index}:${row.key}`]})),[sourceRows,corrections,mode,year])
   const scheduleIssues=useMemo(()=>checkedRows?validateWorkReportProgress(checkedRows,year):[],[checkedRows,year])
+  const issueGroups=[...new Set(scheduleIssues.map(issue=>issue.index))].map(index=>({index,issues:scheduleIssues.filter(issue=>issue.index===index)}))
+  const yearOptions=useMemo(()=>reportScheduleYears(checkedRows??[],yearScope).filter(value=>value!==year),[checkedRows,yearScope,year])
+  const fromYear=yearOptions.includes(yearChoice)?yearChoice:yearOptions[0]??0
+  const yearPreview=useMemo(()=>previewReportYearChange(checkedRows??[],fromYear,year,yearScope),[checkedRows,fromYear,year,yearScope])
+  function applyBatch(changes:{index:number;field:ReportScheduleField;value:string}[],title:string){
+    const next={...corrections},entries:{key:string;field:ReportScheduleField;before?:string;after:string}[]=[]
+    for(const change of changes){const row=sourceRows?.[change.index];if(!row)continue;const key=correctionKey(change.index,row);entries.push({key,field:change.field,before:next[key]?.[change.field],after:change.value});next[key]={...next[key],[change.field]:change.value}}
+    setCorrections(next);setBatchUndo({scope:`${mode}:${year}`,title,entries});setError('')
+  }
+  function undoBatch(){
+    if(!batchUndo||batchUndo.scope!==`${mode}:${year}`)return
+    setCorrections(old=>{const next={...old};for(const entry of batchUndo.entries){if(next[entry.key]?.[entry.field]!==entry.after)continue;const patch={...next[entry.key]};if(entry.before===undefined)delete patch[entry.field];else patch[entry.field]=entry.before;next[entry.key]=patch}return next});setBatchUndo(null);setError('')
+  }
   function correct(index:number,field:ReportScheduleField,value:string){
     const row=sourceRows?.[index];if(!row)return
     const key=correctionKey(index,row)
@@ -51,7 +69,7 @@ export default function NewYearDialog({defaultYear,taken,sheetTaken,inheritFrom,
   const action=to==='sheet'?'시트에 탭 만들기':to==='file'?'새 구글시트 만들기':'이 브라우저에 만들기'
   async function load(file:File) {
     setBusy(true);setError('')
-    try{const result=await readOWProgressSource(await file.arrayBuffer(),file.name);setExcel({name:file.name,rows:result.rows})}
+    try{const result=await readOWProgressSource(await file.arrayBuffer(),file.name);setExcel({name:file.name,rows:result.rows});setCorrections({});setBatchUndo(null)}
     catch(e){setError(e instanceof Error?e.message:'파일을 읽지 못했습니다.')}
     finally{setBusy(false);if(input.current)input.current.value=''}
   }
@@ -79,7 +97,9 @@ export default function NewYearDialog({defaultYear,taken,sheetTaken,inheritFrom,
       <button type="button" disabled={busy} onClick={()=>setTarget('local')} className={opt(to==='local')}><span className={radio(to==='local')}/><span><strong className="block text-sm">이 브라우저에 저장</strong><span className="text-xs text-label-2">구글시트를 만들지 않습니다. 나중에 이 창에서 시트로 옮길 수 있습니다.</span></span></button>
     </div>
     {clash&&<p role="alert" className="mt-3 text-sm text-danger">{to==='sheet'?`연결된 시트에 「${title}」 탭이 이미 있습니다. 다른 연도 또는 새 구글시트 파일을 선택해 주세요.`:`${year}년 추진현황이 이미 있습니다. 다른 연도 또는 구글시트 저장 위치를 선택해 주세요.`}</p>}
-    {scheduleIssues.length>0&&<div role="region" aria-label="수정할 일정" className="mt-4 rounded-control border border-danger/30 bg-danger-soft p-3"><p role="alert" className="text-sm font-semibold text-danger">수정할 일정 {scheduleIssues.length}건 · 아래 값을 수정하면 만들 수 있습니다.</p><p className="mt-1 text-xs text-label-2">일정 미정은 정상적으로 가져옵니다. 여기서 수정한 값은 새 추진현황에만 적용됩니다.</p><div className="mt-3 max-h-64 space-y-3 overflow-auto">{scheduleIssues.slice(0,issueLimit).map(issue=><div key={`${issue.index}:${issue.field}`} className="rounded-control border border-separator bg-white p-2.5"><p className="text-sm font-medium">{issue.task}</p><p className="mt-1 text-xs text-label-2">{issue.location}</p><label className="mt-2 block text-xs">{issue.label}<input aria-label={`${issue.index+1}번째 업무 ${issue.label} 수정`} value={issue.value} disabled={busy} onChange={e=>correct(issue.index,issue.field,e.target.value)} className="mt-1 h-8 w-full rounded-control border border-danger/40 px-2 text-sm" placeholder={`${year}-01-31`}/></label><p className="mt-1 text-xs text-danger">{issue.message}</p><button type="button" disabled={busy} onClick={()=>correct(issue.index,issue.field,'일정 미정')} className="mt-1 text-xs text-accent underline">일정 미정으로 변경</button></div>)}</div>{scheduleIssues.length>issueLimit&&<Button size="sm" onClick={()=>setIssueLimit(n=>n+20)}>다음 20건 더 보기</Button>}</div>}
+    {!!sourceRows?.length&&<div className="mt-4 rounded-control border border-separator p-3"><p className="text-sm font-semibold">연도 일괄 수정</p><div className="mt-2 flex flex-wrap items-center gap-2"><Select aria-label="연도 수정 범위" value={yearScope} onChange={e=>setYearScope(e.target.value as ScheduleScope)} className="h-8 px-2 text-xs"><option value="plan">계획 일정</option><option value="actual">실적 일정</option><option value="all">계획·실적 모두</option></Select><Select aria-label="바꿀 기존 연도" value={fromYear||''} onChange={e=>setYearChoice(Number(e.target.value))} className="h-8 px-2 text-xs">{!yearOptions.length&&<option value="">다른 연도 없음</option>}{yearOptions.map(value=><option key={value} value={value}>{value}년</option>)}</Select><span className="text-sm">→ {year}년</span><Button type="button" size="sm" disabled={busy||!yearPreview.changes.length} onClick={()=>applyBatch(yearPreview.changes.map(change=>({index:change.index,field:change.field,value:change.after})),`${yearPreview.changes.length}개 일정 연도 변경`)}>{yearPreview.changes.length}개 일정에 적용</Button></div><p className="mt-2 text-xs text-label-2">선택한 연도만 바꾸며 월·일은 유지합니다. 새 추진현황에만 반영됩니다.</p>{yearPreview.changes.length>0&&<details className="mt-2 text-xs"><summary className="cursor-pointer">변경 예정 {yearPreview.changes.length}건 보기</summary><ul className="mt-2 max-h-36 space-y-1 overflow-auto">{yearPreview.changes.slice(0,20).map(change=><li key={`${change.index}:${change.field}`}>{change.task} · {change.label}: {change.before} → <b>{change.after}</b></li>)}</ul>{yearPreview.changes.length>20&&<p>처음 20건 표시 · 적용은 전체 {yearPreview.changes.length}건</p>}</details>}{yearPreview.skipped.length>0&&<details className="mt-2 text-xs text-danger"><summary className="cursor-pointer">존재하지 않는 날짜 등 {yearPreview.skipped.length}건은 변경하지 않습니다.</summary><ul className="mt-2 max-h-32 overflow-auto">{yearPreview.skipped.map(change=><li key={`${change.index}:${change.field}`}>{change.task} · {change.label}: {change.before} → {change.after} · {change.reason}</li>)}</ul></details>}</div>}
+    {scheduleIssues.length>0&&<div role="region" aria-label="수정할 일정" className="mt-4 rounded-control border border-danger/30 bg-danger-soft p-3"><p role="alert" className="text-sm font-semibold text-danger">수정할 일정 {scheduleIssues.length}건 · {issueGroups.length}개 업무</p><p className="mt-1 text-xs text-label-2">착수·중간·완료를 함께 비교해 수정하세요. 여기서 바꾼 값은 새 추진현황에만 적용됩니다.</p><Button type="button" size="sm" disabled={busy} className="mt-2" onClick={()=>applyBatch(scheduleIssues.map(issue=>({index:issue.index,field:issue.field,value:'일정 미정'})),`오류 일정 ${scheduleIssues.length}건을 미정으로 변경`)}>오류 일정 {scheduleIssues.length}건 모두 미정으로 변경</Button><div className="mt-3 max-h-72 space-y-3 overflow-auto">{issueGroups.slice(0,issueLimit).map(group=>{const issue=group.issues[0],row=checkedRows![group.index];return <div key={group.index} className="rounded-control border border-separator bg-white p-2.5"><p className="text-sm font-medium">{issue.task}</p><p className="mt-1 text-xs text-label-2">{issue.location.replace(/ · A[C-H]$/,'')}</p><div className="mt-2 grid grid-cols-3 gap-2">{REPORT_SCHEDULE_FIELDS.filter(([field])=>group.issues.some(i=>field.startsWith('plan')===i.field.startsWith('plan'))).map(([field,label,col])=>{const problem=group.issues.find(i=>i.field===field);return <label key={field} className="min-w-0 text-xs">{label} <span className="text-label-3">{col}</span><input aria-label={`${group.index+1}번째 업무 ${label} 수정`} aria-invalid={!!problem} aria-describedby={problem?`schedule-${group.index}-${field}`:undefined} value={row[field]} disabled={busy} onChange={e=>correct(group.index,field,e.target.value)} className={`mt-1 h-8 w-full min-w-0 rounded-control border px-2 text-xs ${problem?'border-danger/40':'border-separator'}`} placeholder="일정 미정"/>{problem&&<><p id={`schedule-${group.index}-${field}`} className="mt-1 text-xs text-danger">{problem.message}</p><button type="button" disabled={busy} onClick={()=>correct(group.index,field,'일정 미정')} className="mt-1 text-xs text-accent underline">일정 미정으로 변경</button></>}</label>})}</div></div>})}</div>{issueGroups.length>issueLimit&&<Button type="button" size="sm" onClick={()=>setIssueLimit(n=>n+20)}>다음 20개 업무 더 보기</Button>}</div>}
+    {batchUndo?.scope===`${mode}:${year}`&&<div role="status" className="mt-3 flex flex-wrap items-center gap-2 text-xs text-label-2"><span>{batchUndo.title}</span><Button type="button" size="sm" onClick={undoBatch}>일괄 변경 되돌리기</Button></div>}
     {error&&<p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
     <div className="mt-5 flex justify-end gap-2"><Button disabled={busy} onClick={onClose}>취소</Button><Button type="submit" variant="primary" disabled={busy||clash||missing||scheduleIssues.length>0}>{busy?'만드는 중…':action}</Button></div>
   </form></div>

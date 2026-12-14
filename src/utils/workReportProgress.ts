@@ -75,7 +75,7 @@ export function validateWorkReportProgress(rows:WorkReportRow[],year:number):Rep
       if(first.error||last.error||first.index===null||last.index===null)continue
       if(last.index<first.index||(first.day!==null&&last.day!==null&&last.day<first.day)){
         const [,label,col]=REPORT_SCHEDULE_FIELDS.find(f=>f[0]===b)!
-        if(!issues.some(i=>i.rowKey===row.key&&i.field===b))issues.push({rowKey:row.key,index,task:row.task,location:`${location} · ${col}`,field:b,label,value:row[b],message:`${REPORT_SCHEDULE_FIELDS.find(f=>f[0]===a)![1]}보다 빠릅니다.`})
+        if(!issues.some(i=>i.rowKey===row.key&&i.field===b))issues.push({rowKey:row.key,index,task:row.task,location:`${location} · ${col}`,field:b,label,value:row[b],message:`${REPORT_SCHEDULE_FIELDS.find(f=>f[0]===a)![1]} (${row[a]})보다 빠릅니다.`})
       }
     }
   })
