@@ -849,7 +849,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
       } else if (o.mode === 'plan') {
         const plan = readReportDocuments().find(document => document.year === o.year && document.kind === 'plan')
         if (!plan) throw new Error(`${o.year}년 업무계획을 먼저 작성하고 저장해 주세요.`)
-        const plannedRows = savedReportPlanRows(plan)
+        const plannedRows = o.sourceRows??savedReportPlanRows(plan)
         if (!plannedRows.length) throw new Error('가져올 계획 업무가 없습니다. 업무계획에서 선택한 과제를 확인해 주세요.')
         base = workReportToProgress(plannedRows, o.year)
       } else if (o.mode === 'inherit' && cur) {
@@ -2077,7 +2077,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
       localProjects={[curProject,...Object.values(shelf)].filter(p=>p?.data.local).map(p=>({year:p!.data.year??now.getFullYear(),count:p!.data.rows.length}))}
       taken={[...localTabs.map((t) => t.slice(6)), ...allSheetTabs]}
       inheritFrom={curProject?.data.tabTitle ?? null}
-      plans={readReportDocuments().filter(document => document.kind === 'plan').map(document => ({year: document.year, count: savedReportPlanRows(document).length}))}
+      plans={readReportDocuments().filter(document => document.kind === 'plan').map(document => {const rows=savedReportPlanRows(document);return {year:document.year,count:rows.length,rows}})}
       onCreate={createYear}
       onClose={() => {setNewYearOpen(false);setNewYearSeed(null)}}
       sheetName={canManage && isSheetsApiConfigured() && parseSheetUrl(sheetLink) && !protectedLink ? sheetName : undefined}

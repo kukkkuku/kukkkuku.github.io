@@ -1,3 +1,4 @@
+import { reportSchedulePoint, REPORT_SCHEDULE_FIELDS, type ReportScheduleField } from './reportSchedule'
 import type { ProgressData } from './progressBoard'
 import type { WeekMark } from '../types'
 import type { WeekFill } from './sheetImport'
@@ -6,28 +7,14 @@ import type { WorkReportRow } from './workReport'
 
 export function workReportToProgress(rows: WorkReportRow[], year: number): ProgressData {
   const data = blankProgress(year)
-  function weekIndex(text: string, task: string): number | null {
-    if (!text.trim()) return null
-    const weekly = text.match(/^(?:(20\d{2})년\s*)?(\d{1,2})월\s*(\d)주$/)
-    const date = text.match(/^(?:(20\d{2})[-./])?(\d{1,2})[-./](\d{1,2})$/)
-    let month = 0, week = 0
-    if (weekly) { month=Number(weekly[2]);week=Number(weekly[3]);if(month<1||month>12||week<1||week>5)throw new Error(`${task}: 올바른 주차를 입력해 주세요.`);if(weekly[1]&&Number(weekly[1])!==year)return Number(weekly[1])<year?-1:data.weekCols.length }
-    else if (date) {
-      month=Number(date[2]);const day=Number(date[3]);const dateYear=Number(date[1]??year);const check=new Date(dateYear,month-1,day)
-      if(check.getMonth()!==month-1||check.getDate()!==day)throw new Error(`${task}: 올바른 날짜를 입력해 주세요.`)
-      if(dateYear!==year)return dateYear<year?-1:data.weekCols.length
-      week=Math.min(Math.ceil(day/7),data.weekCols.filter(w=>w.month===month).length)
-    } else throw new Error(`${task}: 일정은 YYYY-MM-DD 또는 ${year}년 1월 1주 형식으로 입력해 주세요.`)
-    const index=data.weekCols.findIndex(w=>w.month===month&&w.week===week)
-    if(index<0)throw new Error(`${task}: 해당 연도에 없는 주차입니다.`)
-    return index
-  }
+  const issues=validateWorkReportProgress(rows,year)
+  if(issues.length){const issue=issues[0];throw new Error(`${issue.task} · ${issue.label} [${issue.value}]: ${issue.message}`)}
+  const weekIndex=(text:string)=>reportSchedulePoint(text,year,data.weekCols).index
   data.rows=rows.map((r,i)=>{
     const weeks:Record<string,WeekMark>={},fills:Record<string,WeekFill>={}
     const paint=(start:string,end:string,kind:WeekFill)=>{
-      const a=weekIndex(start,r.task),b=weekIndex(end,r.task)
-      const exactDate=(v:string)=>{const m=v.match(/^(?:(20\d{2})[-./])?(\d{1,2})[-./](\d{1,2})$/);return m?Date.UTC(Number(m[1]??year),Number(m[2])-1,Number(m[3])):null}
-      const first=exactDate(start),last=exactDate(end)
+      const a=weekIndex(start),b=weekIndex(end)
+      const first=reportSchedulePoint(start,year,data.weekCols).day,last=reportSchedulePoint(end,year,data.weekCols).day
       if((a!==null&&b!==null&&b<a)||(first!==null&&last!==null&&last<first))throw new Error(`${r.task}: 완료 일정이 착수보다 빠릅니다.`)
       if(a!==null&&b!==null)for(let n=Math.max(0,a);n<=Math.min(data.weekCols.length-1,b);n++)fills[data.weekCols[n].key]=kind
       if(a!==null&&a>=0&&a<data.weekCols.length){fills[data.weekCols[a].key]=kind;weeks[data.weekCols[a].key]='S'}
@@ -38,4 +25,24 @@ export function workReportToProgress(rows: WorkReportRow[], year: number): Progr
       values:{category:r.type,team:r.team,assignees:r.assignees,status:r.status,stageDev:r.actualMid,doneDate:r.actualEnd,note:[r.sourceNote,r.planMid?`중간보고계획: ${r.planMid}`:''].filter(Boolean).join('\n')},weeks,fills,bg:{},notes:{}}
   })
   return data
+}
+
+export interface ReportProgressIssue { rowKey:string; index:number; task:string; location:string; field:ReportScheduleField; label:string; value:string; message:string }
+export function validateWorkReportProgress(rows:WorkReportRow[],year:number):ReportProgressIssue[]{
+  const weeks=blankProgress(year).weekCols,issues:ReportProgressIssue[]=[]
+  rows.forEach((row,index)=>{
+    const excelRow=row.key.match(/^list:ow:\d+:(\d+)/)?.[1]
+    const location=[row.category,row.group,row.team,excelRow?`원본 엑셀 ${excelRow}행`:`업무 목록 ${index+1}번째`].filter(Boolean).join(' › ')
+    const points=new Map<ReportScheduleField,ReturnType<typeof reportSchedulePoint>>()
+    for(const [field,label,col]of REPORT_SCHEDULE_FIELDS){const value=row[field]??'',point=reportSchedulePoint(value,year,weeks);points.set(field,point);if(point.error)issues.push({rowKey:row.key,index,task:row.task,location:`${location} · ${col}`,field,label,value,message:point.error})}
+    for(const [a,b]of [['planStart','planMid'],['planMid','planEnd'],['planStart','planEnd'],['actualStart','actualMid'],['actualMid','actualEnd'],['actualStart','actualEnd']] as [ReportScheduleField,ReportScheduleField][]){
+      const first=points.get(a)!,last=points.get(b)!
+      if(first.error||last.error||first.index===null||last.index===null)continue
+      if(last.index<first.index||(first.day!==null&&last.day!==null&&last.day<first.day)){
+        const [,label,col]=REPORT_SCHEDULE_FIELDS.find(f=>f[0]===b)!
+        if(!issues.some(i=>i.rowKey===row.key&&i.field===b))issues.push({rowKey:row.key,index,task:row.task,location:`${location} · ${col}`,field:b,label,value:row[b],message:`${REPORT_SCHEDULE_FIELDS.find(f=>f[0]===a)![1]}보다 빠릅니다.`})
+      }
+    }
+  })
+  return issues
 }

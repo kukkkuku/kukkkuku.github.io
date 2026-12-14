@@ -1,3 +1,4 @@
+import { isUnscheduledReportDate } from './reportSchedule'
 import ExcelJS from 'exceljs'
 import { REPORT_HEADERS, type ReportCell, type ReportExcelLine } from './workReportReview'
 import type { ReportFileKind } from './workReportAnnual'
@@ -60,7 +61,7 @@ export async function readWorkReportData(bytes:ArrayBuffer,name:string):Promise<
         if(col>=28&&texts[col]){
           const date=isoDate(v,!!wb.properties.date1904)??isoDate(texts[col],false)
           if(date){values[col]=date;const year=Number(date.slice(0,4));if(col<=30)years.set(year,(years.get(year)??0)+1)}
-          else add(index,col,texts[col],'날짜를 해석할 수 없습니다. 예: 2027-01-31')
+          else if(!isUnscheduledReportDate(texts[col]))add(index,col,texts[col],'날짜를 해석할 수 없습니다. 예: 2027-01-31')
         }else if([22,23,24,27].includes(col)&&texts[col]){
           const n=typeof v==='number'?v:Number(texts[col].replace(/,/g,''))
           if(Number.isFinite(n)){values[col]=n;if(col!==27&&n<0)add(index,col,texts[col],'공수·반복 횟수는 0 이상인지 확인해 주세요.')}
