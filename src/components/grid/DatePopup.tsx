@@ -26,6 +26,7 @@ interface Props {
   onClear?: () => void
   // 표 칸처럼 타이핑도 되는 곳에서만 안내 문구를 보인다
   typingHint?: boolean
+  initialViewDate?:string
 }
 
 function Arrow({ dir, onClick, label }: { dir: 'l' | 'r'; onClick: () => void; label: string }) {
@@ -42,11 +43,11 @@ function Arrow({ dir, onClick, label }: { dir: 'l' | 'r'; onClick: () => void; l
   )
 }
 
-export default function DatePopup({ value, onPick, onClear, typingHint = false }: Props) {
+export default function DatePopup({ value, onPick, onClear, typingHint = false, initialViewDate }: Props) {
   const selected = parseIso(value)
   const today = new Date()
   const [view, setView] = useState(() => {
-    const base = selected ?? today
+    const base = selected ?? parseIso(initialViewDate??'') ?? today
     return { y: base.getFullYear(), m: base.getMonth() }
   })
   const [mode, setMode] = useState<'days' | 'months' | 'years'>('days')

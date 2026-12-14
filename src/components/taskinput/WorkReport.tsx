@@ -1,3 +1,6 @@
+import { reportTeamAssignees } from '../../utils/reportAssignments'
+import { normalizeReportName } from '../../utils/reportDirectors'
+import { findReportPerson, isReportDirector } from '../../utils/reportDirectors'
 import { reportTaskCount } from '../../utils/reportTaskIdentity'
 import FileChip from '../ui/FileChip'
 import { readWorkReportData, type ReportDataImport, type ReportImportAudit } from '../../utils/workReportDataImport'
@@ -113,22 +116,22 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress }: { on
   const personMap = new Map<string, ReportPerson>()
   for(const p of template?.people??[])personMap.set(`${normalizeReportTeam(p.team)}|${p.name}`,p)
   for(const p of readReportMembers()){
-    const team=canonicalReportTeam(p.team),key=`${normalizeReportTeam(team)}|${p.name}`
+    const team=canonicalReportTeam(p.team||'디자인연구소'),key=`${normalizeReportTeam(team)}|${p.name}`
     personMap.set(key,{...p,team,info:{...personMap.get(key)?.info,...p.info}})
   }
   const supplementalPeople=new Map(personMap)
   if(access?.users.length)personMap.clear()
-  for(const p of access?.users??[])if(p.team&&p.name){
-    const team=canonicalReportTeam(p.team),key=`${normalizeReportTeam(team)}|${p.name}`
-    const title=p.memo?.match(/연구소장|실장|팀장/)?.[0]??(p.role==='leader'?'팀장':'팀원')
+  for(const p of access?.users??[])if(p.name&&(p.team||isReportDirector(p.name,{Q:p.memo??''}))){
+    const team=canonicalReportTeam(p.team||'디자인연구소'),key=`${normalizeReportTeam(team)}|${p.name}`
+    const title=isReportDirector(p.name,findReportPerson([...supplementalPeople.values()],p.name,team)?.info)?'연구소장':p.memo?.match(/연구소장|실장|팀장/)?.[0]??(p.role==='leader'?'팀장':'팀원')
     const grade=p.memo?.match(/G[4-7]|대리|과장|차장|부장|상무|전무/)?.[0]
     const mapped=grade?({G4:'대리',G5:'과장',G6:'차장',G7:'부장'} as Record<string,string>)[grade]??grade:''
-    personMap.set(key,{name:p.name,team,info:{...supplementalPeople.get(key)?.info,Q:title,...(mapped?{P:mapped}:{})}})
+    personMap.set(key,{name:p.name,team,info:{...(isReportDirector(p.name,{Q:title})?findReportPerson([...supplementalPeople.values()],p.name,team)?.info:supplementalPeople.get(key)?.info),Q:title,...(mapped?{P:mapped}:{})}})
   }
   if(!access?.users.length)for(const row of source)for(const name of splitReportPeople(row.assignees)){const key=`${normalizeReportTeam(row.team)}|${name}`;if(row.team&&!personMap.has(key))personMap.set(key,{name,team:row.team,info:{}})}
   const people=[...personMap.values()]
   const rows = source.map((r) => reportRowDefaults({ ...r, ...reportEditsFor(r,edits), key: r.key, months: r.months }, people, !!template?.fields?.includes('Z')))
-  const baseExcel=reportExcelLines(rows,people.find(p=>p.name==='김의석'&&p.info.Q==='연구소장'))
+  const baseExcel=reportExcelLines(rows,findReportPerson(people,'김의석','디자인연구소'),people.find(person=>normalizeReportName(person.name)==='김용진'))
   const fullExcelLines=applyReportReview(baseExcel,review)
   const listRows=reportReviewToTasks(fullExcelLines,rows,review.common,true)
   const isSelected=(row:ReportListRow)=>!excluded.has(row.sourceKey)&&!row.excelIds.some(id=>excluded.has(`list:${id}`))
@@ -168,7 +171,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress }: { on
       const mine=access?.users.find(user=>user.email.toLowerCase()===(getConnectedEmail()??'').toLowerCase())?.team
       values[1]=same?.area??'';values[4]=same?.group??'';values[7]=same?.group??'';values[6]='일반';values[12]=same?.ow?.M??'';values[13]=canonicalReportTeam(mine||same?.team||'');values[25]='적기완료'
       const supervisor:ReportExcelLine&{afterId?:string}={id:`${id}:supervisor`,sourceKey:id,values:[...values],supervisor:true,afterId:id}
-      supervisor.values[13]='디자인연구소';supervisor.values[14]='김의석';supervisor.values[16]='연구소장';supervisor.values[17]='점검'
+      supervisor.values[11]='디자인연구소';supervisor.values[12]='';supervisor.values[13]='디자인연구소';supervisor.values[14]='김의석';supervisor.values[15]=findReportPerson(people,'김의석','디자인연구소')?.info.P??'';supervisor.values[16]='연구소장';supervisor.values[17]='점검'
       setReview(old=>withOrder(old,[line,supervisor]));if(view==='list'){const added=reportReviewToTasks([line],[],{},true)[0];if(added)openEdit(reportRowDefaults(added,people,!!template?.fields?.includes('Z')))}
     }else setReview(old=>withOrder(old,[line]))
   }
@@ -289,7 +292,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress }: { on
     setBusy(true);setError('')
     try{await saveReportDocumentTemplate(document.id,template);setDocuments(saveReportDocument(document));setCreating(false);await openDocument(document)}catch{setError('새 작성본을 만들지 못했습니다. 브라우저 저장 공간을 확인해 주세요.')}finally{setBusy(false)}
   }
-  function openEdit(row: WorkReportRow) { if(!row.team){const mine=access?.users.find(user=>user.email.toLowerCase()===(getConnectedEmail()??'').toLowerCase())?.team;if(mine)row={...row,team:canonicalReportTeam(mine)}}setFormError(''); setEditingKey(row.key); setEditCopy({ ...row, peopleInfo: { ...Object.fromEntries(people.filter(p=>normalizeReportTeam(p.team)===normalizeReportTeam(row.team)&&splitReportPeople(row.assignees).includes(p.name)).map(p=>[p.name,p.info])), ...row.peopleInfo } }) }
+  function openEdit(row: WorkReportRow) { if(!row.team){const mine=access?.users.find(user=>user.email.toLowerCase()===(getConnectedEmail()??'').toLowerCase())?.team;if(mine)row={...row,team:canonicalReportTeam(mine)}}row=reportRowDefaults(row,people,!!template?.fields?.includes('Z'));if(!row.assigneesInitialized&&!row.assignees.trim()&&row.team){const members=reportTeamAssignees(row.team,people);row={...row,assigneesInitialized:true,assignees:members.map(p=>p.name).join(', '),peopleInfo:{...row.peopleInfo,...Object.fromEntries(members.map(p=>[p.name,p.info]))}}}setFormError(''); setEditingKey(row.key); setEditCopy({ ...row, peopleInfo: { ...Object.fromEntries(['김용진','김의석'].flatMap(name=>{const person=people.find(p=>normalizeReportName(p.name)===name);return person?[[name,person.info]]:[]})), ...Object.fromEntries(people.filter(p=>normalizeReportTeam(p.team)===normalizeReportTeam(row.team)&&splitReportPeople(row.assignees).includes(p.name)).map(p=>[p.name,p.info])), ...row.peopleInfo } }) }
   function saveEdit() {
     if (!editCopy || !editingKey) return
     for(const [key,label] of REPORT_DATES){const value=editCopy[key];if(value&&!/^\d{4}-\d{2}-\d{2}$/.test(value)){setFormError(`${label}은 날짜를 선택해 주세요.`);return}}
@@ -359,7 +362,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress }: { on
       </div>
     </div>
     {creating&&<Modal title="새 업무 작성본 만들기" size="md" busy={busy} onClose={()=>setCreating(false)} footer={<><Button onClick={()=>setCreating(false)}>취소</Button><Button variant="primary" disabled={busy||newYear<2000||newYear>2100} onClick={()=>void createDocument()}>만들기</Button></>}><div className="grid grid-cols-2 gap-3"><label className="text-sm text-label-2">연도<input aria-label="새 작성본 연도" type="number" min={2000} max={2100} value={newYear} onChange={e=>setNewYear(Number(e.target.value))} className={inputClass}/></label><label className="text-sm text-label-2">구분<Select aria-label="새 작성본 구분" value={newKind} onChange={e=>setNewKind(e.target.value as ReportFileKind)} className="h-8 w-full px-2.5"><option value="plan">업무계획</option><option value="actual">업무실적</option></Select></label></div>{documents.some(d=>d.id===reportDocumentId(newYear,newKind))&&<p className="mt-3 text-xs text-label-2">같은 연도·구분의 작성본이 있어 불러옵니다.</p>}</Modal>}
-    {editingKey && editCopy && <Modal title="업무 내용·계획·실적 작성" size="report" onClose={()=>setEditingKey(null)} sub={fileKind==='plan'?'업무계획을 작성합니다.':'실적 작성본을 수정합니다. 저장된 계획은 유지됩니다.'} footer={<><Button variant="ghost" onClick={()=>{const r=listRows.find(r=>r.key===editingKey);if(r)setEditCopy(reportRowDefaults({...r},people,!!template?.fields?.includes('Z')))}}><RotateCcw {...icSm} />원본으로 되돌리기</Button><Button onClick={()=>setEditingKey(null)}>취소</Button><Button variant="primary" disabled={!editCopy.task.trim()} onClick={saveEdit}>작성 내용 저장</Button></>}>
+    {editingKey && editCopy && <Modal title="업무 내용·계획·실적 작성" size="report-form" onClose={()=>setEditingKey(null)} sub={fileKind==='plan'?'업무계획을 작성합니다.':'실적 작성본을 수정합니다. 저장된 계획은 유지됩니다.'} footer={<><Button variant="ghost" onClick={()=>{const r=listRows.find(r=>r.key===editingKey);if(r)setEditCopy(reportRowDefaults({...r},people,!!template?.fields?.includes('Z')))}}><RotateCcw {...icSm} />원본으로 되돌리기</Button><Button onClick={()=>setEditingKey(null)}>취소</Button><Button variant="primary" disabled={!editCopy.task.trim()} onClick={saveEdit}>작성 내용 저장</Button></>}>
       {formError && <p role="alert" className="mb-4 text-sm text-danger">{formError}</p>}
       <WorkReportForm fileKind={fileKind} row={editCopy} onChange={setEditCopy} people={people} template={template}/>
     </Modal>}

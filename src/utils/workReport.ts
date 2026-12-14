@@ -4,6 +4,9 @@ import { effectiveCells, effectiveField, type Drafts, type ProgressData, type Pr
 import { exportRows } from './progressExport'
 
 export interface WorkReportRow {
+  reviewers?:{officeHead:boolean;director:boolean}
+  officeManual?:boolean
+  assigneesInitialized?:boolean
   peopleInfo?: Record<string,Record<string,string>>
   focus?: boolean
   sourceNote?: string

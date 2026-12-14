@@ -1,3 +1,5 @@
+import { reportOfficeForTeam } from './reportAssignments'
+import { findReportPerson, isReportDirector } from './reportDirectors'
 import { canonicalReportTeam } from './reportTeams'
 import { normalizeReportTeam, splitReportPeople, type WorkReportRow } from './workReport'
 import type { ReportPerson } from './workReportExcel'
@@ -8,11 +10,12 @@ export function reportPersonDefaults(info:Record<string,string>={}):Record<strin
   return {Q:'팀원',R:/팀장|실장|연구소장/.test(info.Q??'')?'점검':'수행',S:'○',T:'',U:'○',V:'',...info}
 }
 export function reportRowDefaults(row:WorkReportRow,people:ReportPerson[],metricFields:boolean):WorkReportRow{
-  const ow:Record<string,string>={L:'디자인연구소',S:'○',T:'',U:'○',V:'',...(metricFields?{Z:'적기완료'}:{}),...row.ow,C:'본부'}
+  const ow:Record<string,string>={S:'○',T:'',U:'○',V:'',...(metricFields?{Z:'적기완료'}:{}),...row.ow,C:'본부',L:row.ow?.L||'디자인연구소',I:row.ow?.I||'상',J:row.ow?.J||'상',K:row.ow?.K||'신규',M:row.officeManual?(row.ow?.M??''):(row.ow?.M||reportOfficeForTeam(row.team,people))}
   const peopleInfo={...row.peopleInfo}
   for(const name of splitReportPeople(row.assignees)){
-    const source=people.find(p=>p.name===name&&normalizeReportTeam(p.team)===normalizeReportTeam(row.team))
-    peopleInfo[name]=reportPersonDefaults({...source?.info,...Object.fromEntries(REASON_COLS.map(([col])=>[col,ow[col]])),...peopleInfo[name],L:ow.L,M:ow.M??peopleInfo[name]?.M??source?.info.M??''})
+    const source=findReportPerson(people,name,row.team)
+    const director=isReportDirector(name,source?.info)||isReportDirector(name,peopleInfo[name])
+    peopleInfo[name]=reportPersonDefaults({...source?.info,...Object.fromEntries(REASON_COLS.map(([col])=>[col,ow[col]])),...peopleInfo[name],L:ow.L,M:director?(peopleInfo[name]?.M??source?.info.M??''):(ow.M??peopleInfo[name]?.M??source?.info.M??''),...(director?{P:peopleInfo[name]?.P||source?.info.P||'',Q:'연구소장',R:peopleInfo[name]?.R||source?.info.R||'점검'}:{})})
   }
   const area=row.area.replace(/\s/g,'')
   const categoryArea=row.category.match(/브랜드\s*디자인|제품\s*디자인|SW\s*디자인|ESG\s*과제/)?.[0].replace(/\s/g,'')??''

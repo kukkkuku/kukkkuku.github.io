@@ -1,3 +1,5 @@
+import { isProductOfficeHead } from './reportAssignments'
+import { isReportDirector, isResearchDirectorTitle, normalizeReportName } from './reportDirectors'
 import { isUnscheduledReportDate } from './reportSchedule'
 import ExcelJS from 'exceljs'
 import { REPORT_HEADERS, type ReportCell, type ReportExcelLine } from './workReportReview'
@@ -38,6 +40,8 @@ export async function readWorkReportData(bytes:ArrayBuffer,name:string):Promise<
   const candidates=wb.worksheets.map(sheet=>({sheet,map:columns(sheet)})).filter(x=>x.map.has(5)&&x.map.has(3))
   if(!candidates.length)throw new Error('업무명(LV3)과 업무분장(LV1) 열을 찾지 못했습니다. OW 업무계획·실적 파일의 1~2행 머리글을 확인해 주세요.')
   // 여러 업무 시트는 누락 없이 모두 읽는다. 참고/코드 시트는 포함하지 않는다.
+  const directors=new Set<string>(['김의석'])
+  for(const {sheet,map}of candidates)sheet.eachRow((row,index)=>{if(index>=3&&map.has(14)&&map.has(16)&&isResearchDirectorTitle(row.getCell(map.get(16)!).text))directors.add(normalizeReportName(row.getCell(map.get(14)!).text))})
   const issues:ReportImportIssue[]=[],lines:ReportExcelLine[]=[],years=new Map<number,number>();let skipped=0
   const groups=new Map<string,string>()
   for(const {sheet,map} of candidates){
@@ -80,14 +84,15 @@ export async function readWorkReportData(bytes:ArrayBuffer,name:string):Promise<
       const group=JSON.stringify([sheet.id,...values.slice(1,14),...values.slice(28)])
       if(!groups.has(group))groups.set(group,`manual:ow:${sheet.id}:group:${groups.size}`)
       let sourceKey=groups.get(group)!
-      let supervisor=/연구소장/.test(texts[16])
+      const reviewer=isReportDirector(texts[14],{Q:texts[16]},directors)?'director':isProductOfficeHead(texts[14])&&/실장/.test(texts[16].replace(/\s/g,''))?'officeHead':undefined
+      let supervisor=!!reviewer
       if(supervisor){
         const parent=[...lines].reverse().find(l=>!l.supervisor&&l.id.startsWith(`ow:${sheet.id}:`)&&[3,4,5].every(c=>l.values[c]===values[c]))
         if(parent)sourceKey=parent.sourceKey
         else{supervisor=false;add(index,16,texts[16],'연결할 업무 담당자 행을 찾지 못했습니다.','독립 행으로 보관했습니다. 업무 연결을 확인해 주세요.')}
       }
       if(lines.some(l=>l.sourceKey===sourceKey&&l.values[14]===values[14]))add(index,14,texts[14],'같은 업무에 동일 담당자 행이 여러 개 있습니다.','행은 모두 보관했습니다. 중복 여부를 확인해 주세요.')
-      lines.push({id:`ow:${sheet.id}:${index}`,sourceKey,values,supervisor})
+      lines.push({id:`ow:${sheet.id}:${index}`,sourceKey,values,supervisor,reviewer})
     })
   }
   if(!lines.length)throw new Error('가져올 업무 행이 없습니다. 3행 이후의 업무명(LV3)을 확인해 주세요.')
