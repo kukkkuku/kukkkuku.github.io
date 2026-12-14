@@ -1,3 +1,4 @@
+import { reportTaskCount } from '../../utils/reportTaskIdentity'
 import SheetWriteStatus from './SheetWriteStatus'
 import { withSheetWriteSession } from '../../utils/sheetSources'
 import { readReportDocuments } from '../../utils/workReportDocuments'
@@ -2077,7 +2078,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
       localProjects={[curProject,...Object.values(shelf)].filter(p=>p?.data.local).map(p=>({year:p!.data.year??now.getFullYear(),count:p!.data.rows.length}))}
       taken={[...localTabs.map((t) => t.slice(6)), ...allSheetTabs]}
       inheritFrom={curProject?.data.tabTitle ?? null}
-      plans={readReportDocuments().filter(document => document.kind === 'plan').map(document => {const rows=savedReportPlanRows(document);return {year:document.year,count:rows.length,rows}})}
+      plans={readReportDocuments().filter(document => document.kind === 'plan').map(document => {const rows=savedReportPlanRows(document);return {year:document.year,count:reportTaskCount(rows),rows}})}
       onCreate={createYear}
       onClose={() => {setNewYearOpen(false);setNewYearSeed(null)}}
       sheetName={canManage && isSheetsApiConfigured() && parseSheetUrl(sheetLink) && !protectedLink ? sheetName : undefined}

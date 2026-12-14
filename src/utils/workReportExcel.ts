@@ -5,7 +5,7 @@ import { normalizeReportTeam, splitReportPeople, type WorkReportRow } from './wo
 
 const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 export interface ReportPerson { name: string; team: string; info: Record<string,string> }
-export interface ReportTemplate { fields?: string[]; people?: ReportPerson[]; options?: Record<string,string[]>; bytes: ArrayBuffer; sheetName: string; sheetPath: string; name: string; headerRows: number }
+export interface ReportTemplate { dataRowCount?:number; fields?: string[]; people?: ReportPerson[]; options?: Record<string,string[]>; bytes: ArrayBuffer; sheetName: string; sheetPath: string; name: string; headerRows: number }
 const text = (c: ExcelJS.Cell) => c.text.replace(/\s/g, '')
 export async function readReportTemplate(bytes: ArrayBuffer, name: string): Promise<ReportTemplate> {
   const wb = new ExcelJS.Workbook()
@@ -28,7 +28,9 @@ export async function readReportTemplate(bytes: ArrayBuffer, name: string): Prom
     for(const c of ['Z','AA']){const value=row.getCell(c).text.trim();if(value && !options[c]?.includes(value))options[c]=[...(options[c]??[]),value]}
   })
   const fields=['Z','AA','AB'].filter(c=>[1,2].some(n=>sheet.getCell(`${c}${n}`).text.trim()))
-  return { fields, people:[...people.values()], options, bytes, sheetName: sheet.name, sheetPath, name, headerRows: 2 }
+  let dataRowCount=0
+  sheet.eachRow((row,n)=>{if(n>=3&&row.getCell('F').text.trim())dataRowCount++})
+  return { dataRowCount, fields, people:[...people.values()], options, bytes, sheetName: sheet.name, sheetPath, name, headerRows: 2 }
 }
 function xml(s: string) {
   const d = new DOMParser().parseFromString(s, 'application/xml')

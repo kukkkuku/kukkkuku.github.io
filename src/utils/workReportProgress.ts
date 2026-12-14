@@ -1,3 +1,5 @@
+import { reportTaskIdentity } from './reportTaskIdentity'
+import { splitReportPeople } from './workReport'
 import { reportSchedulePoint, REPORT_SCHEDULE_FIELDS, type ReportScheduleField } from './reportSchedule'
 import type { ProgressData } from './progressBoard'
 import type { WeekMark } from '../types'
@@ -10,7 +12,7 @@ export function workReportToProgress(rows: WorkReportRow[], year: number): Progr
   const issues=validateWorkReportProgress(rows,year)
   if(issues.length){const issue=issues[0];throw new Error(`${issue.task} · ${issue.label} [${issue.value}]: ${issue.message}`)}
   const weekIndex=(text:string)=>reportSchedulePoint(text,year,data.weekCols).index
-  data.rows=rows.map((r,i)=>{
+  const source=rows.map((r,i)=>{
     const weeks:Record<string,WeekMark>={},fills:Record<string,WeekFill>={}
     const paint=(start:string,end:string,kind:WeekFill)=>{
       const a=weekIndex(start),b=weekIndex(end)
@@ -20,10 +22,43 @@ export function workReportToProgress(rows: WorkReportRow[], year: number): Progr
       if(a!==null&&a>=0&&a<data.weekCols.length){fills[data.weekCols[a].key]=kind;weeks[data.weekCols[a].key]='S'}
       if(b!==null&&b>=0&&b<data.weekCols.length){fills[data.weekCols[b].key]=kind;weeks[data.weekCols[b].key]=kind==='plan'?'F':'완'}
     }
-    paint(r.planStart,r.planEnd,'plan');paint(r.actualStart,r.actualEnd,'actual')
+    paint(r.planStart,r.planEnd,'plan')
+    const planMid=weekIndex(r.planMid)
+    if(planMid!==null&&planMid>=0&&planMid<data.weekCols.length)fills[data.weekCols[planMid].key]='plan'
+    paint(r.actualStart,r.actualEnd,'actual')
+    const actualMid=weekIndex(r.actualMid)
+    if(actualMid!==null&&actualMid>=0&&actualMid<data.weekCols.length){const key=data.weekCols[actualMid].key;if(fills[key]!=='actual'&&weeks[key]==='F')delete weeks[key];fills[key]='actual'}
+    const eligible=splitReportPeople(r.assignees).filter(name=>!/연구소장|실장/.test((r.peopleInfo?.[name]?.Q??r.ow?.Q??'').replace(/\s/g,'')))
     return {key:`report:${i}:${r.task}`,row:i+2,h:r.area||null,l1:r.category,l2:r.group,l2Tag:r.focus?'중점':null,l3:r.task,
-      values:{category:r.type,team:r.team,assignees:r.assignees,status:r.status,stageDev:r.actualMid,doneDate:r.actualEnd,note:[r.sourceNote,r.planMid?`중간보고계획: ${r.planMid}`:''].filter(Boolean).join('\n')},weeks,fills,bg:{},notes:{}}
+      values:{category:r.type,team:eligible.length||!r.assignees?r.team:'',assignees:eligible.join(', '),status:r.status,stageDev:r.actualMid,doneDate:r.actualEnd,note:[r.sourceNote,r.planMid?`중간보고계획: ${r.planMid}`:''].filter(Boolean).join('\n')},weeks,fills,bg:{},notes:{}}
   })
+  // 동일 Lv3는 한 행으로 합친다. 계획은 모든 담당자의 기간을 합집합으로 칠한다.
+  const groups=new Map<string,typeof source[number]>()
+  const join=(a:string,b:string)=>[...new Set([a,b].flatMap(splitReportPeople))].join(', ')
+  for(const row of source){
+    const key=reportTaskIdentity(row.l3)
+    if(!key)continue
+    const current=groups.get(key)
+    if(!current){groups.set(key,{...row,l3:key,weeks:{...row.weeks},fills:{...row.fills},values:{...row.values}});continue}
+    current.values.assignees=join(current.values.assignees,row.values.assignees)
+    current.values.team=join(current.values.team,row.values.team)
+    const alternate=row.l1!==current.l1||row.l2!==current.l2?`추가 분류: ${row.l1} / ${row.l2}`:''
+    current.values.note=[...new Set([current.values.note,row.values.note,alternate].flatMap(text=>text.split('\n')).filter(Boolean))].join('\n')
+    current.l2Tag=current.l2Tag||row.l2Tag
+    if(current.values.status!==row.values.status)current.values.status=''
+    if(current.values.doneDate!==row.values.doneDate)current.values.doneDate=''
+    if(row.values.stageDev&&!current.values.stageDev)current.values.stageDev=row.values.stageDev
+    for(const [week,kind]of Object.entries(row.fills)){
+      // 한 칸에 계획과 실적이 겹치면 실적을 우선 표시한다.
+      if(current.fills[week]==='actual'&&kind==='plan')continue
+      const previous=current.fills[week]
+      current.fills[week]=kind
+      const incoming=row.weeks[week]
+      if(incoming&&(previous!==kind||incoming==='완'||!current.weeks[week]))current.weeks[week]=incoming
+      else if(previous!==kind)delete current.weeks[week]
+    }
+  }
+  data.rows=[...groups.values()].map((row,index)=>({...row,key:`report:${index}:${row.l3}`,row:index+2}))
   return data
 }
 
