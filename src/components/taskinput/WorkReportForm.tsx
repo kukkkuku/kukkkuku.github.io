@@ -55,11 +55,11 @@ export default function WorkReportForm({row,onChange,people,template,fileKind='p
   function organization(col:string,value:string){
     onChange({...row,...(col==='M'?{officeManual:true}:{}),ow:{...row.ow,[col]:value},peopleInfo:Object.fromEntries(Object.entries(row.peopleInfo??{}).map(([name,info])=>[name,{...info,[col]:value}]))})
   }
-  return <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_340px]">
+  return <div className="grid min-h-full items-stretch gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
     <div className="min-w-0 space-y-2">
       <p title={`${row.category} / ${row.group}`} className="truncate text-xs text-label-2">{row.category} / {row.group}</p>
       <InlineField label="업무명"><textarea aria-label="업무명" rows={1} value={row.task} onChange={e=>onChange({...row,task:e.target.value})} className="min-h-8 w-full resize-y rounded-control border border-separator px-2 py-1.5 text-sm text-label"/></InlineField>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="grid grid-cols-3 gap-x-3 gap-y-2">
         <InlineField label="구분" width="w-44"><Select aria-label="업무 구분" className={selectClass} value={row.area} onChange={e=>onChange({...row,area:e.target.value})}><option value="">선택</option>{['브랜드디자인','제품디자인','SW디자인','ESG과제'].map(value=><option key={value} value={value}>{value}</option>)}</Select></InlineField>
         <InlineField label="본부/공통" width="w-28"><input aria-label="본부/공통" readOnly value="본부" className={field}/></InlineField>
         <InlineField label="분류" width="w-28"><Select aria-label="과제 분류" className={selectClass} value={row.type} onChange={e=>onChange({...row,type:e.target.value})}><option value="">선택</option>{['과제','일반','일상'].map(value=><option key={value} value={value}>{value}</option>)}</Select></InlineField>

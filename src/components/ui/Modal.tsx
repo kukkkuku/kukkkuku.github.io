@@ -8,7 +8,7 @@ import { ic } from './icon'
 let openModals = 0
 let originalBodyOverflow = ''
 
-const WIDTH = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-4xl', xl: 'max-w-7xl', report: 'max-w-[1600px]', 'report-form':'max-w-[1280px]' } as const
+const WIDTH = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-4xl', xl: 'max-w-7xl', report: 'max-w-[1600px]', 'report-form':'max-w-[1120px]' } as const
 
 export default function Modal({
   title,
@@ -55,7 +55,7 @@ export default function Modal({
   }, [busy, onClose])
   return createPortal(
     <div ref={overlayRef} className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4" onMouseDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
-      <div ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} className={`flex max-h-[94dvh] w-full ${WIDTH[size]} flex-col overflow-hidden rounded-[var(--r-dialog)] outline-none bg-white shadow-dialog`}>
+      <div ref={dialogRef} role="dialog" aria-modal="true" tabIndex={-1} className={`flex max-h-[94dvh] w-full ${WIDTH[size]} ${size==='report-form'?'h-[min(86dvh,920px)]':''} flex-col overflow-hidden rounded-[var(--r-dialog)] outline-none bg-white shadow-dialog`}>
         <div className={`flex shrink-0 items-start gap-3 pb-1 ${size==='report-form'?'px-4 pt-3':'px-5 pt-4'}`}>
           <div className="min-w-0 flex-1">
             <h3 className="text-[length:calc(16px*var(--ui-fs,1))] font-semibold text-label">{title}</h3>
