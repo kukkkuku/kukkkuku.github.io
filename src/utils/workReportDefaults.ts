@@ -1,4 +1,4 @@
-import { reportOfficeForTeam } from './reportAssignments'
+import { reportOfficeForTeam, reportTeamAssignees } from './reportAssignments'
 import { findReportPerson, isReportDirector } from './reportDirectors'
 import { canonicalReportTeam } from './reportTeams'
 import { normalizeReportTeam, splitReportPeople, type WorkReportRow } from './workReport'
@@ -10,6 +10,7 @@ export function reportPersonDefaults(info:Record<string,string>={}):Record<strin
   return {Q:'팀원',R:/팀장|실장|연구소장/.test(info.Q??'')?'점검':'수행',S:'○',T:'',U:'○',V:'',...info}
 }
 export function reportRowDefaults(row:WorkReportRow,people:ReportPerson[],metricFields:boolean,year?:number):WorkReportRow{
+  if(row.key.startsWith('ppt:')&&!row.assigneesInitialized&&!row.assignees.trim()&&row.team){const members=reportTeamAssignees(row.team,people);if(members.length)row={...row,assigneesInitialized:true,assignees:members.map(p=>p.name).join(', '),peopleInfo:{...row.peopleInfo,...Object.fromEntries(members.map(p=>[p.name,{...p.info,...row.peopleInfo?.[p.name]}]))}}}
   const ow:Record<string,string>={S:'○',T:'',U:'○',V:'',...(metricFields?{Z:'적기완료'}:{}),...row.ow,C:'본부',L:row.ow?.L||'디자인연구소',I:row.ow?.I||'상',J:row.ow?.J||'상',K:row.ow?.K||'신규',M:row.officeManual?(row.ow?.M??''):(row.ow?.M||reportOfficeForTeam(row.team,people))}
   const peopleInfo={...row.peopleInfo}
   for(const name of splitReportPeople(row.assignees)){

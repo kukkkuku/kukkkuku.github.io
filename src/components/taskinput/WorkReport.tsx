@@ -244,7 +244,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
     finally { setBusy(false) }
   }
   function documentValues(nextEdits=edits,nextReview=review,nextExcluded=excluded):ReportDocument{
-    return {id:documentId||reportDocumentId(reportYear,fileKind),year:reportYear,kind:fileKind,storageBase:`work-report-document:v1:${accountScope()}:${documentId||reportDocumentId(reportYear,fileKind)}`,updatedAt:new Date().toISOString(),ppt:pptTemplate,sourceRows:source,edits:nextEdits,review:nextReview,excluded:[...nextExcluded],importAudit,templateName:template&&template.name!=='OW업무계획.xlsx'?template.name:null}
+    return {id:documentId||reportDocumentId(reportYear,fileKind),year:reportYear,kind:fileKind,storageBase:`work-report-document:v1:${accountScope()}:${documentId||reportDocumentId(reportYear,fileKind)}`,updatedAt:new Date().toISOString(),ppt:pptTemplate,sourceRows:rows,edits:nextEdits,review:nextReview,excluded:[...nextExcluded],importAudit,templateName:template&&template.name!=='OW업무계획.xlsx'?template.name:null}
   }
   const documentSaved=!!documentId&&savedFingerprint===reportDocumentFingerprint(documentValues())
   async function saveDocument(nextEdits=edits,nextReview=review,nextExcluded=excluded){
