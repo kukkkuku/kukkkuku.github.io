@@ -378,8 +378,8 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
         {view==='list'&&<><Button size="sm" onClick={()=>addExcelLine()}><Plus size={14}/>업무 추가</Button>{editActions}<div className="ml-auto flex flex-wrap items-center gap-2">{outputActions}</div></>}
       </div>
 
-      {view==='excel'?<WorkReportExcelView leading={editActions} actions={outputActions} lines={visibleOutputLines} planOnly={fileKind==='plan'} onCell={editExcelCell} onAdd={addExcelLine} onDelete={id=>removeLines([id])}/>:<div className="max-h-[68vh] overflow-auto overscroll-contain rounded-control border border-separator">
-        <table className="w-full min-w-[1120px] text-left text-sm">
+      {view==='excel'?<WorkReportExcelView leading={editActions} actions={outputActions} lines={visibleOutputLines} planOnly={fileKind==='plan'} onCell={editExcelCell} onAdd={addExcelLine} onDelete={id=>removeLines([id])}/>:<div data-testid="report-list-table" className="rounded-control border border-separator">
+        <table className="w-full text-left text-sm">
           <thead className="sticky top-0 z-10 bg-subtle text-label-2"><tr><th className="w-10 p-3"><input type="checkbox" aria-label="보이는 업무 모두 선택" checked={allSelected} disabled={!filtered.length} onChange={(e)=>setExcluded((old)=>{const next=new Set(old);filtered.forEach(r=>{if(e.target.checked){next.delete(r.sourceKey);r.excelIds.forEach(id=>next.delete(`list:${id}`))}else next.add(r.key)});return next})} /></th>{['카테고리 / 업무명','담당팀 / 담당자','분류','계획 (착수 → 완료)',...(fileKind==='actual'?['실적 (착수 → 완료)']:[]),''].map((h,i)=><th key={i} className="p-3 font-medium">{h}</th>)}</tr></thead>
           <tbody>{filtered.map((r)=><tr key={r.key} className="border-t border-separator align-top hover:bg-black/[0.02]">
             <td className="p-3"><input type="checkbox" aria-label={`${r.task} 선택`} checked={isSelected(r)} onChange={(e)=>setExcluded((old)=>{const n=new Set(old);if(e.target.checked){n.delete(r.sourceKey);r.excelIds.forEach(id=>n.delete(`list:${id}`))}else n.add(r.key);return n})} /></td>
