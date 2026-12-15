@@ -17,7 +17,7 @@ import WorkReportExcelView from './WorkReportExcelView'
 import { reportExcelLines, applyReportReview, reportReviewValues, reportReviewToTasks, emptyReportReview, type ReportReviewEdits, type ReportExcelLine, editReportListRow, type ReportListRow } from '../../utils/workReportReview'
 import { readReportMembers, reportRowDefaults } from '../../utils/workReportDefaults'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Download, FileSpreadsheet, Pencil, RotateCcw, Upload, List, Table2, Plus, Save, FilePenLine, Trash2, Settings2 } from 'lucide-react'
+import { Download, FileSpreadsheet, Pencil, RotateCcw, Upload, Plus, Save, FilePenLine, Trash2, Settings2 } from 'lucide-react'
 import Button from '../Button'
 import IconButton from '../IconButton'
 import Modal from '../ui/Modal'
@@ -77,7 +77,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
   const [edits, setEdits] = useState<ReportEdits>(() => initialDocument?.edits??annualReportEdits(storageBase,reportYear,legacyYear))
   const [cacheError, setCacheError] = useState('')
   const [planStage,setPlanStage]=useState<'task'|'plan'>(initialDocument?.importAudit&&!initialDocument?.ppt?'plan':'task')
-  const [view,setView]=useState<'list'|'excel'>('list')
+  const [view,setView]=useState<'list'|'excel'>(initialDocument?.kind==='actual'||(initialDocument?.importAudit&&!initialDocument?.ppt)?'excel':'list')
   const stage=fileKind==='actual'?'actual':planStage
   const reviewKey=`${storageKey}:excel`
   const [review,setReview]=useState<ReportReviewEdits>(()=>initialDocument?.review??readReview(localStorage.getItem(`${storageKey}:excel`)!==null?`${storageKey}:excel`:reportYear===legacyYear?`${storageBase}:excel`:`${storageKey}:excel`))
@@ -366,7 +366,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
       <div data-testid="report-source-bar" className="ml-auto flex min-w-0 items-center gap-2 text-xs text-label-2">
         {importAudit&&<Button size="sm" title={`${importAudit.name} · ${importAudit.imported}행 검사`} onClick={()=>setShowImportIssues(true)}>가져오기 확인 {importAudit.issues.length}건</Button>}
         {fileKind==='plan'&&pptTemplate?<FileChip name={pptTemplate.name} disabled={busy} removeLabel="PPT 기준 해제" onRemove={()=>{setPptTemplate(null);setSourceSnapshot(null);resetFilters()}}/>:null}
-        <details className="relative"><summary aria-label="입력 설정" className="flex h-8 cursor-pointer list-none items-center gap-1 rounded-control border border-separator px-2 [&::-webkit-details-marker]:hidden"><Settings2 size={14}/>입력 설정</summary><div className="absolute right-0 top-full z-30 mt-2 w-72 space-y-3 rounded-card border border-separator bg-white p-3 shadow-pop"><label className="flex items-center gap-2 text-xs">연도<input aria-label="작성 연도" type="number" min={2000} max={2100} value={reportYear} onChange={e=>{const n=Number(e.target.value);if(n>=2000&&n<=2100)changeReportYear(n)}} className="h-8 min-w-0 flex-1 rounded-control border border-separator px-2"/></label><div className="border-t border-separator pt-2"><p className="mb-2 truncate text-xs">{template?.name==='OW업무계획.xlsx'?'기본 양식 적용됨':template?.name??'양식 불러오는 중…'}</p><Button size="sm" disabled={busy} onClick={()=>fileRef.current?.click()}><FileSpreadsheet {...icSm}/>양식 변경</Button></div></div></details>
+        <details className="relative"><summary aria-label="연도·출력 양식" className="flex h-8 cursor-pointer list-none items-center gap-1 rounded-control border border-separator px-2 [&::-webkit-details-marker]:hidden"><Settings2 size={14}/>연도·출력 양식</summary><div className="absolute right-0 top-full z-30 mt-2 w-72 space-y-3 rounded-card border border-separator bg-white p-3 shadow-pop"><label className="flex items-center gap-2 text-xs">연도<input aria-label="작성 연도" type="number" min={2000} max={2100} value={reportYear} onChange={e=>{const n=Number(e.target.value);if(n>=2000&&n<=2100)changeReportYear(n)}} className="h-8 min-w-0 flex-1 rounded-control border border-separator px-2"/></label><div className="border-t border-separator pt-2"><p className="mb-2 truncate text-xs">{template?.name==='OW업무계획.xlsx'?'기본 OW 엑셀 양식':template?.name??'양식 불러오는 중…'}</p><Button size="sm" disabled={busy} onClick={()=>fileRef.current?.click()}><FileSpreadsheet {...icSm}/>출력 양식 변경</Button></div></div></details>
       </div>
       <input ref={pptRef} type="file" accept=".pptx" className="hidden" onChange={e=>{const f=e.target.files?.[0];if(f)void loadCriteria(f)}}/><input ref={fileRef} type="file" accept=".xlsx" className="hidden" onChange={e=>{const f=e.target.files?.[0];if(f)void loadTemplate(f)}}/>
     </div>
@@ -374,7 +374,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
     {unimportedTemplate&&<div role="alert" className="rounded-control border border-warning/30 bg-warning-soft p-3 text-sm"><p>업로드한 엑셀에는 {template?.dataRowCount}행이 있지만 현재 작성본은 {selectedCount}행입니다. 엑셀의 양식만 적용되어 업무 데이터가 아직 불러와지지 않았습니다.</p><div className="mt-2 flex flex-wrap gap-2"><Button size="sm" disabled={busy} onClick={()=>{if(template)void loadData(new File([template.bytes],template.name,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))}}>엑셀 전체 데이터 불러오기</Button><Button size="sm" variant="ghost" onClick={()=>setTemplateOnlyApproved(true)}>현재 작성본 {selectedCount}행으로 계속</Button></div></div>}
     {message&&!/년 업무(?:계획|실적)을 저장했습니다/.test(message)&&<p role="status" className="text-xs text-label-2">{message}</p>}
 
-    <div className="flex items-center gap-2" role="group" aria-label="보기 모드">{([['list',List,'표'],['excel',Table2,'엑셀']] as const).map(([mode,Icon,label])=><button key={mode} type="button" aria-label={mode==='list'?'업무 보기':'엑셀 모드'} aria-pressed={view===mode} onClick={()=>setView(mode)} className={`flex h-8 items-center gap-1.5 rounded-control border px-3 text-sm ${view===mode?'border-separator bg-white font-semibold shadow-sm':'border-transparent text-label-2 hover:bg-black/[0.04]'}`}><Icon size={16}/>{label}</button>)}<span className="text-xs text-label-3">표와 엑셀은 같은 작성 내용을 보여줍니다.</span><span className="ml-auto text-xs text-label-3">■ 실장·연구소장 <span className="ml-3 text-accent">■ 엑셀 추가</span></span></div>
+
     <div className="min-w-0">
       <div className="flex h-[38px] w-full min-w-0 items-center gap-2 rounded-t-[10px] px-2 [background:var(--tabbar-bg,rgb(0_0_0/0.04))]">
         <div role="tablist" aria-label="L1 업무분장 탭" className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">{['',...tabs].map(name=><button key={name} type="button" role="tab" title="Lv3 업무명이 같으면 담당자 수와 관계없이 1건" aria-selected={activeTab===name} onClick={()=>{setActiveTab(name);setLv1('');setLv2('');setLv3('')}} className={`flex h-[26px] shrink-0 items-center gap-1.5 rounded-[10px] px-[11px] text-[13px] ${activeTab===name?'bg-white font-semibold text-label shadow-sm ring-1 ring-black/[0.06]':'font-medium text-label-2 hover:bg-black/[0.06]'}`}><span>{name||'전체'}</span><span className="text-xs font-medium text-label-3">{reportTaskCount(name?listRows.filter(r=>r.category===name):listRows)}</span></button>)}</div>
