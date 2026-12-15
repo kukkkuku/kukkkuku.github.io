@@ -1,3 +1,5 @@
+import { reportLiveIssues } from '../../utils/workReportIssues'
+import WorkReportCorrections from './WorkReportCorrections'
 import { appendReportImport, reportImportReconciliation } from '../../utils/workReportAppend'
 import { actualUpdates } from '../../utils/workReportActualSync'
 import { reportTeamAssignees, reportPersonRank } from '../../utils/reportAssignments'
@@ -205,13 +207,16 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
     catch(e){setError(e instanceof Error?e.message:'엑셀 데이터를 읽지 못했습니다.')}
     finally{setBusy(false);if(importRef.current)importRef.current.value=''}
   }
+  const liveIssues=reportLiveIssues(fullExcelLines,reportYear).filter(i=>review.keptIssues?.[i.key]!==i.signature)
+  function keepHours(){setReview(old=>({...old,keptIssues:{...old.keptIssues,...Object.fromEntries(liveIssues.filter(i=>i.kind==='hours').map(i=>[i.key,i.signature]))}}))}
+  function calculateHours(){setReview(old=>{const patches={...old.patches};for(const i of liveIssues.filter(i=>i.kind==='hours'))patches[i.lineId]={...patches[i.lineId],[i.col]:i.suggestion!};return {...old,patches}})}
   function applyImport(year:number,kind:ReportFileKind){
     if(!importPreview)return
     if(listRows.length&&(year!==reportYear||kind!==fileKind)){setError('현재 작성본과 같은 연도·구분으로 업로드해 주세요. 다른 연도는 먼저 다시 만들기로 작성본을 선택해 주세요.');return}
     const {lines,...audit}=importPreview
     const merged=appendReportImport(fullExcelLines,review,lines)
     if(!listRows.length){setTemplate(importTemplate??defaultTemplate.current);setReportYear(year);setFileKind(kind);setSourceSnapshot([]);setPptTemplate(null);setEdits({});setExcluded(new Set());setStorageBase(`work-report-import:v1:${accountScope()}:${crypto.randomUUID()}`);setDocumentId(`${reportDocumentId(year,kind)}:${crypto.randomUUID()}`);setSavedFingerprint('')}
-    setReview(merged.review);setImportAudit(audit);setTemplateOnlyApproved(true);resetFilters();setView('excel');setPlanStage('plan');setImportPreview(null);setError('');setMessage(`엑셀 ${merged.added}행을 반영했습니다. 같은 과제의 PPT 자동 생성 담당자 중 원본에 없는 ${merged.pptExcluded}행은 제외하고 ${merged.pptUpdated}행은 원본 값으로 교체했습니다. 기존·업로드 중복 ${merged.duplicates}행은 추가하지 않았습니다. 확인 후 저장해 주세요.`)
+    setReview(merged.review);setImportAudit(audit);setTemplateOnlyApproved(true);resetFilters();setView('excel');setPlanStage('plan');setImportPreview(null);setError('');setMessage(`엑셀 ${merged.added}행을 반영했습니다. 전체 ${merged.before} → ${merged.after}행입니다. 같은 과제에서 원본 명단에 없는 ${merged.pptExcluded}행을 제외하고 ${merged.pptUpdated}행을 원본 값으로 교체했습니다. 원본에 없는 기존 과제명 ${merged.unmatchedTasks.length}건은 유지합니다. 기존·업로드 중복 ${merged.duplicates}행은 추가하지 않았습니다. 확인 후 저장해 주세요.`)
   }
   async function loadTemplate(file: File) {
     setBusy(true); setError(''); setMessage('')
@@ -352,7 +357,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
   const editActions=<>{review.removed.length>0&&<Button size="sm" onClick={undoRemoval}><RotateCcw size={14}/>삭제 취소</Button>}<span className="whitespace-nowrap text-xs text-label-2">{filtered.length!==listRows.length&&`${reportTaskCount(filtered)}개 표시 · `}{reportTaskCount(selectedTasks)}개 업무 · 팀별 {selectedTasks.length}행 · 엑셀 {selectedCount}행</span></>
   return <section className="space-y-2">
     {importPreview&&<WorkReportImportDialog appendMode={listRows.length>0} fixedYear={listRows.length?reportYear:undefined} reconciliation={importReconciliation??undefined} fixedKind="plan" preview={importPreview} outputTemplateName={importTemplate?.name??'기본 OW 양식'} fallbackYear={reportYear} documents={documents} onClose={()=>setImportPreview(null)} onApply={applyImport} onTemplateOnly={importTemplate?()=>{setTemplate(importTemplate);setTemplateOnlyApproved(true);setImportPreview(null);setMessage(`출력 양식만 변경했습니다. 업로드한 업무 데이터는 포함하지 않으며 현재 작성본 ${selectedCount}행을 출력합니다.`)}:undefined}/>}
-    {showImportIssues&&importAudit&&<WorkReportImportDialog audit={importAudit} onClose={()=>setShowImportIssues(false)}/>}
+    {showImportIssues&&<WorkReportCorrections issues={liveIssues} audit={importAudit} onClose={()=>setShowImportIssues(false)} onCell={editExcelCell} onKeep={i=>setReview(old=>({...old,keptIssues:{...old.keptIssues,[i.key]:i.signature}}))} onKeepAllHours={keepHours} onCalculateAll={calculateHours} onRemove={id=>removeLines([id])}/> }
     <h1 className="sr-only">업무실적,계획</h1>
     <nav aria-label="업무 작성 단계" className="flex w-fit max-w-full flex-wrap items-center gap-y-1 py-1">{([['task','과제계획','PPT'],['plan','업무계획','엑셀'],['actual','업무실적','실적 입력']] as const).map(([step,title,sub],index)=><div key={step} className="flex min-w-0 items-center"><button type="button" disabled={busy} aria-current={stage===step?'step':undefined} aria-label={`${index+1}단계 ${title}`} onClick={()=>void changeStage(step)} className={`flex min-w-0 items-center gap-2 rounded-control px-2 py-1 text-left ${stage===step?'font-semibold text-accent':'text-label-2 hover:bg-black/[0.04]'}`}><span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-sm ${stage===step?'border-accent bg-accent text-white':'border-separator bg-white'}`}>{index+1}</span><span className="text-sm">{title}<span className="ml-2 text-xs font-normal text-label-3">{sub}</span></span></button>{index<2&&<span aria-hidden="true" className="mx-3 w-10 shrink-0 border-t border-separator"/>}</div>)}</nav>
     <div data-testid="report-document-toolbar" className="flex flex-wrap items-center gap-2">
@@ -365,7 +370,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
       <input ref={importRef} type="file" accept=".xlsx" className="hidden" onChange={e=>{const f=e.target.files?.[0];if(f)void loadData(f)}}/>
 {fileKind==='actual'&&<Button size="sm" disabled={busy||!listRows.length} onClick={()=>void checkProgressUpdates()}><RotateCcw {...icSm}/>추진현황 업데이트{progressUpdates.updates.length>0?` (${progressUpdates.updates.length})`:''}</Button>}
       <div data-testid="report-source-bar" className="ml-auto flex min-w-0 items-center gap-2 text-xs text-label-2">
-        {importAudit&&<Button size="sm" title={`${importAudit.name} · ${importAudit.imported}행 검사`} onClick={()=>setShowImportIssues(true)}>가져오기 확인 {importAudit.issues.length}건</Button>}
+        {importAudit&&<Button size="sm" title={`${importAudit.name} · ${importAudit.imported}행 검사`} onClick={()=>setShowImportIssues(true)}>확인·수정 {liveIssues.length}건</Button>}
         {fileKind==='plan'&&pptTemplate?<FileChip name={pptTemplate.name} disabled={busy} removeLabel="PPT 기준 해제" onRemove={()=>{setPptTemplate(null);setSourceSnapshot(null);resetFilters()}}/>:null}
         <details className="relative"><summary aria-label="연도·출력 양식" className="flex h-8 cursor-pointer list-none items-center gap-1 rounded-control border border-separator px-2 [&::-webkit-details-marker]:hidden"><Settings2 size={14}/>연도·출력 양식</summary><div className="absolute right-0 top-full z-30 mt-2 w-72 space-y-3 rounded-card border border-separator bg-white p-3 shadow-pop"><label className="flex items-center gap-2 text-xs">연도<input aria-label="작성 연도" type="number" min={2000} max={2100} value={reportYear} onChange={e=>{const n=Number(e.target.value);if(n>=2000&&n<=2100)changeReportYear(n)}} className="h-8 min-w-0 flex-1 rounded-control border border-separator px-2"/></label><div className="border-t border-separator pt-2"><p className="mb-2 truncate text-xs">{template?.name==='OW업무계획.xlsx'?'기본 OW 엑셀 양식':template?.name??'양식 불러오는 중…'}</p><Button size="sm" disabled={busy} onClick={()=>fileRef.current?.click()}><FileSpreadsheet {...icSm}/>출력 양식 변경</Button></div></div></details>
       </div>
@@ -373,6 +378,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
     </div>
     {(cacheError||error)&&<p role="alert" className="rounded-control bg-danger-soft p-2 text-sm text-danger">{error||cacheError}</p>}
     {unimportedTemplate&&<div role="alert" className="rounded-control border border-warning/30 bg-warning-soft p-3 text-sm"><p>업로드한 엑셀에는 {template?.dataRowCount}행이 있지만 현재 작성본은 {selectedCount}행입니다. 엑셀의 양식만 적용되어 업무 데이터가 아직 불러와지지 않았습니다.</p><div className="mt-2 flex flex-wrap gap-2"><Button size="sm" disabled={busy} onClick={()=>{if(template)void loadData(new File([template.bytes],template.name,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))}}>엑셀 전체 데이터 불러오기</Button><Button size="sm" variant="ghost" onClick={()=>setTemplateOnlyApproved(true)}>현재 작성본 {selectedCount}행으로 계속</Button></div></div>}
+    {importAudit&&liveIssues.length>0&&<div role="alert" className="flex flex-wrap items-center gap-3 rounded-control border border-accent/30 bg-accent-soft p-3 text-sm"><div className="flex-1"><strong>화면에서 확인·수정할 항목 {liveIssues.length}건</strong><p className="mt-1 text-xs text-label-2">{[['hours','공수'],['date','일정'],['value','입력값'],['duplicate','중복 행']].map(([kind,label])=>`${label} ${liveIssues.filter(i=>i.kind===kind).length}건`).join(' · ')} — 자동으로 통일한 팀명과 빈 선택 항목은 제외했습니다.</p></div><Button size="sm" onClick={()=>setShowImportIssues(true)}>확인·수정하기</Button></div>}
     {message&&!/년 업무(?:계획|실적)을 저장했습니다/.test(message)&&<p role="status" className="text-xs text-label-2">{message}</p>}
 
 
