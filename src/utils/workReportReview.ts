@@ -5,7 +5,7 @@ import { reportValues, type ReportPerson } from './workReportExcel'
 import type { WorkReportRow } from './workReport'
 import { canonicalReportTeam } from './reportTeams'
 export type ReportCell=string|number|null
-export interface ReportExcelLine { id:string; sourceKey:string; values:ReportCell[]; supervisor?:boolean; reviewer?:ReportReviewerKind }
+export interface ReportExcelLine { imported?:boolean;id:string; sourceKey:string; values:ReportCell[]; supervisor?:boolean; reviewer?:ReportReviewerKind }
 export interface ReportReviewEdits { patches:Record<string,Record<number,string>>; removed:string[]; added:(ReportExcelLine&{afterId?:string})[]; removedBatches?:string[][]; order?:string[]; common?:Record<string,Record<string,string>> }
 export const emptyReportReview=():ReportReviewEdits=>({patches:{},removed:[],added:[]})
 export const REPORT_HEADERS=['NO','구분','본부/공통','LV1 (업무분장)','LV2 (세부업무)','LV3 (업무명)','과제/일반','과제명','난이도','중요도','신규/개선','본부','실','팀','이름','직급','직책','수행/점검','경력','희망','지시','교육','단위업무시간','반복주기','연간소요시간','성과지표','단위','년목표','착수 계획','중간 계획','완료 계획','착수 실적','중간 실적','완료 실적']
@@ -89,7 +89,7 @@ export function reportReviewToTasks(lines:ReportExcelLine[],source:WorkReportRow
     let task=result.get(key)
     if(!task){
       const ow={...Object.fromEntries(Array.from({length:20},(_,i)=>i+8).map(col=>[columnName(col),reportCellText(v[col],col)])),...original?.ow,...common?.[`list:${line.id}`],...Object.fromEntries([8,9,10,11,12].map(col=>[columnName(col),reportCellText(v[col],col)]))}
-      task={key:`list:${line.id}`,sourceKey:line.sourceKey,excelIds:[],sourceRow:original?.sourceRow??0,area:String(v[1]??''),category:String(v[3]??''),group:String(v[4]??''),task:String(v[5]??''),type:String(v[6]??''),team:canonicalReportTeam(String(v[13]??'')),assignees:'',status:original?.status??'',planStart:dates[0],planMid:dates[1],planEnd:dates[2],actualStart:dates[3],actualMid:dates[4],actualEnd:dates[5],months:original?.months??[],focus:original?.focus,sourceNote:original?.sourceNote,ow,assigneeOrderManual:common?.[`list:${line.id}`]?._assigneeOrderManual!==undefined?common[`list:${line.id}`]._assigneeOrderManual==='1':original?.assigneeOrderManual,assigneesInitialized:common?.[`list:${line.id}`]?._assigneesInitialized!==undefined?common[`list:${line.id}`]._assigneesInitialized==='1':original?.assigneesInitialized,officeManual:common?.[`list:${line.id}`]?._officeManual!==undefined?common[`list:${line.id}`]._officeManual==='1':original?.officeManual,peopleInfo:{}}
+      task={key:`list:${line.id}`,sourceKey:line.sourceKey,excelIds:[],sourceRow:original?.sourceRow??0,area:String(v[1]??''),category:String(v[3]??''),group:String(v[4]??''),task:String(v[5]??''),type:String(v[6]??''),team:canonicalReportTeam(String(v[13]??'')),assignees:'',status:original?.status??'',planStart:dates[0],planMid:dates[1],planEnd:dates[2],actualStart:dates[3],actualMid:dates[4],actualEnd:dates[5],months:original?.months??[],imported:original?.imported||lines.some(l=>l.imported&&l.sourceKey===line.sourceKey&&String(l.values[5]??'')===String(v[5]??'')),focus:original?.focus,sourceNote:original?.sourceNote,ow,assigneeOrderManual:common?.[`list:${line.id}`]?._assigneeOrderManual!==undefined?common[`list:${line.id}`]._assigneeOrderManual==='1':original?.assigneeOrderManual,assigneesInitialized:common?.[`list:${line.id}`]?._assigneesInitialized!==undefined?common[`list:${line.id}`]._assigneesInitialized==='1':original?.assigneesInitialized,officeManual:common?.[`list:${line.id}`]?._officeManual!==undefined?common[`list:${line.id}`]._officeManual==='1':original?.officeManual,peopleInfo:{}}
       // 담당자와 팀은 전용 필드에서 출력한다.
       for(const col of ['N','O','P','Q','R'])delete task.ow![col]
       task.ow!.H=String(v[7]??'')
@@ -114,7 +114,7 @@ export function editReportListRow(lines:ReportExcelLine[],review:ReportReviewEdi
     const match=existing.find(line=>!used.has(line.id)&&String(line.values[14]??'')===String(values[14]??''))??existing.find(line=>!used.has(line.id)&&!String(line.values[14]??'').trim())
     const id=match?.id??`manual:${crypto.randomUUID()}`
     used.add(id);removed.delete(id)
-    if(!match)added.push({id,sourceKey:original.sourceKey,values,afterId:original.excelIds[original.excelIds.length-1]})
+    if(!match)added.push({id,sourceKey:original.sourceKey,imported:edited.imported,values,afterId:original.excelIds[original.excelIds.length-1]})
     patches[id]=Object.fromEntries(values.map((value,col)=>[col,reportCellText(value,col)]))
     return id
   })

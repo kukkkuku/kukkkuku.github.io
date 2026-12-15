@@ -66,10 +66,18 @@ export function reportValues(rows: WorkReportRow[], splitPeople: boolean): (stri
   }).map((r, i) => { r[0] = i + 1; return r })
 }
 // 양식의 외부 참조·서식·다른 시트는 그대로 두고 데이터 영역만 교체한다.
-async function fillTemplate(template: ReportTemplate, values: (string | number | null)[][], sheetTitle?:string): Promise<Blob> {
+async function fillTemplate(template: ReportTemplate, values: (string | number | null)[][], sheetTitle?:string,rowFills:(string|null)[]=[]): Promise<Blob> {
   const zip = await JSZip.loadAsync(template.bytes)
   const doc = xml(await zip.file(template.sheetPath)!.async('string'))
   const body = doc.getElementsByTagNameNS(NS, 'sheetData')[0]
+  const styleDoc=xml(await zip.file('xl/styles.xml')!.async('string'))
+  const fills=styleDoc.getElementsByTagNameNS(NS,'fills')[0],xfs=styleDoc.getElementsByTagNameNS(NS,'cellXfs')[0]
+  const colored=new Map<string,string>(),fillIds=new Map<string,string>()
+  const colorStyle=(base:string,color:string)=>{
+    const key=`${base}:${color}`;if(colored.has(key))return colored.get(key)!
+    if(!fillIds.has(color)){const fill=styleDoc.createElementNS(NS,'fill'),pattern=styleDoc.createElementNS(NS,'patternFill'),fg=styleDoc.createElementNS(NS,'fgColor'),bg=styleDoc.createElementNS(NS,'bgColor');pattern.setAttribute('patternType','solid');fg.setAttribute('rgb',`FF${color}`);bg.setAttribute('indexed','64');pattern.append(fg,bg);fill.append(pattern);fillIds.set(color,String(fills.children.length));fills.append(fill);fills.setAttribute('count',String(fills.children.length))}
+    const xf=xfs.children[Number(base)||0].cloneNode(true) as Element;xf.setAttribute('fillId',fillIds.get(color)!);xf.setAttribute('applyFill','1');const index=String(xfs.children.length);xfs.append(xf);xfs.setAttribute('count',String(xfs.children.length));colored.set(key,index);return index
+  }
   const old = Array.from(body.children).filter((r) => Number(r.getAttribute('r')) > 2)
   const styleRow = old[0]
   const styles = new Map(Array.from(styleRow?.children ?? []).map((c) => [c.getAttribute('r')!.replace(/\d/g, ''), c.getAttribute('s')]))
@@ -82,7 +90,7 @@ async function fillTemplate(template: ReportTemplate, values: (string | number |
     const rowStyles = new Map(Array.from(styleSource?.children ?? []).map((c) => [c.getAttribute('r')!.replace(/\d/g, ''), c.getAttribute('s')]))
     values.forEach((value, c) => {
       const col = letter(c + 1); const cell = doc.createElementNS(NS, 'c'); cell.setAttribute('r', `${col}${i + 3}`)
-      const style = rowStyles.get(col) ?? styles.get(col); if (style) cell.setAttribute('s', style)
+      const style = rowStyles.get(col) ?? styles.get(col); if(rowFills[i])cell.setAttribute('s',colorStyle(style??'0',rowFills[i]!));else if (style) cell.setAttribute('s', style)
       if (value !== null && value !== '') {
         if (typeof value === 'number') { const v = doc.createElementNS(NS, 'v'); v.textContent = String(value); cell.append(v) }
         else { cell.setAttribute('t', 'inlineStr'); const is = doc.createElementNS(NS, 'is'); const t = doc.createElementNS(NS, 't'); t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve'); t.textContent = value; is.append(t); cell.append(is) }
@@ -96,6 +104,7 @@ async function fillTemplate(template: ReportTemplate, values: (string | number |
   const filter = doc.getElementsByTagNameNS(NS, 'autoFilter')[0]
   if (filter) filter.setAttribute('ref', (filter.getAttribute('ref') ?? 'A2:AH3').replace(/(:[A-Z]+)\d+$/, `$1${last}`))
   zip.file(template.sheetPath, new XMLSerializer().serializeToString(doc))
+  if(colored.size)zip.file('xl/styles.xml',new XMLSerializer().serializeToString(styleDoc))
   const workbook = xml(await zip.file('xl/workbook.xml')!.async('string'))
   for (const n of Array.from(workbook.getElementsByTagNameNS(NS, 'definedName'))) {
     if (n.getAttribute('name') === '_xlnm._FilterDatabase' && n.textContent?.includes(`${template.sheetName.replace(/'/g, "''")}`)) n.textContent = n.textContent.replace(/(:\$[A-Z]+\$)\d+$/, `$1${last}`)
@@ -129,9 +138,9 @@ export async function buildWorkReportExcel(rows: WorkReportRow[], splitPeople: b
   return fillTemplate(template, reportValues(enriched, splitPeople))
 }
 
-export async function buildWorkReportExcelValues(template:ReportTemplate|null,values:(string|number|null)[][],annual?:{year:number;kind:'plan'|'actual'}):Promise<Blob>{
+export async function buildWorkReportExcelValues(template:ReportTemplate|null,values:(string|number|null)[][],annual?:{year:number;kind:'plan'|'actual'},rowFills?:(string|null)[]):Promise<Blob>{
   if(!template)throw new Error('엑셀 양식을 불러오지 못했습니다.')
   if(!values.length)throw new Error('다운로드할 행이 없습니다.')
   const title=annual?template.sheetName.replace(/\d{2,4}년(?:계획|실적)/,`${String(annual.year).slice(-2)}년${annual.kind==='plan'?'계획':'실적'}`):undefined
-  return fillTemplate(template,values,title)
+  return fillTemplate(template,values,title,rowFills)
 }
