@@ -1,3 +1,4 @@
+import { syncReportTasks, SHARED_TASK_EVENT } from '../../utils/sharedReportTasks'
 import { reportLiveIssues } from '../../utils/workReportIssues'
 import WorkReportCorrections from './WorkReportCorrections'
 import { appendReportImport, reportImportReconciliation } from '../../utils/workReportAppend'
@@ -145,6 +146,11 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
   const rows = source.map((r) => reportRowDefaults({ ...r, ...reportEditsFor(r,edits), key: r.key, months: r.months }, people, !!template?.fields?.includes('Z'),reportYear))
   const baseExcel=reportExcelLines(rows,findReportPerson(people,'김의석','디자인연구소'),people.find(person=>normalizeReportName(person.name)==='김용진'))
   const fullExcelLines=applyReportReview(baseExcel,review).map(line=>{if(line.imported||line.values[28]||review.patches[line.id]?.[28]!==undefined)return line;const values=[...line.values];values[28]=`${reportYear}-01-02`;return {...line,values}})
+  const linkInstance=useRef(crypto.randomUUID())
+  const [linkTick,setLinkTick]=useState(0)
+  useEffect(()=>{const refresh=()=>setLinkTick(n=>n+1);window.addEventListener(SHARED_TASK_EVENT,refresh);window.addEventListener('storage',refresh);return()=>{window.removeEventListener(SHARED_TASK_EVENT,refresh);window.removeEventListener('storage',refresh)}},[])
+  const linkFingerprint=JSON.stringify(fullExcelLines)
+  useEffect(()=>{try{const patches=syncReportTasks(fullExcelLines,reportYear,`report:${documentId||storageBase}:${fileKind}:${linkInstance.current}`,fileKind);if(Object.keys(patches).length)setReview(old=>({...old,patches:Object.fromEntries([...new Set([...Object.keys(old.patches),...Object.keys(patches)])].map(id=>[id,{...old.patches[id],...patches[id]}]))}))}catch{setCacheError('과제 연결 내용을 저장하지 못했습니다. 브라우저 저장 공간을 확인해 주세요.')}},[linkFingerprint,reportYear,documentId,fileKind,storageBase,linkTick])
   const listRows=reportReviewToTasks(fullExcelLines,rows,review.common,true)
   const isSelected=(row:ReportListRow)=>!excluded.has(row.sourceKey)&&!row.excelIds.some(id=>excluded.has(`list:${id}`))
   const filtered=listRows.filter(row=>matchesReportView(row,filters))

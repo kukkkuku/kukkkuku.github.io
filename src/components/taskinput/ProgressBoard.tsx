@@ -1,3 +1,4 @@
+import { syncProgressTasks, SHARED_TASK_EVENT } from '../../utils/sharedReportTasks'
 import { reportTaskCount } from '../../utils/reportTaskIdentity'
 import SheetWriteStatus from './SheetWriteStatus'
 import { withSheetWriteSession } from '../../utils/sheetSources'
@@ -1375,6 +1376,9 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
     saveDrafts(v)
     setHistoryTick((n) => n + 1)
   }
+  const [taskLinkTick,setTaskLinkTick]=useState(0)
+  useEffect(()=>{const refresh=()=>setTaskLinkTick(n=>n+1);window.addEventListener(SHARED_TASK_EVENT,refresh);window.addEventListener('storage',refresh);return()=>{window.removeEventListener(SHARED_TASK_EVENT,refresh);window.removeEventListener('storage',refresh)}},[])
+  useEffect(()=>{if(view==='report'||!data||archiveRef.current||saving||loading)return;try{const next=syncProgressTasks(data,drafts);if(next!==drafts)applyDrafts(next)}catch{setError('과제 연결 내용을 저장하지 못했습니다. 현재 편집 내용은 유지됩니다.')}},[data,drafts,view,saving,loading,taskLinkTick])
   function updateDrafts(next: Drafts | ((cur: Drafts) => Drafts), kind = '') {
     if (archiveRef.current || saving) return // 지난 연도와 저장 중에는 새 편집을 받지 않는다
     const cur = draftsRef.current
