@@ -1,3 +1,4 @@
+import CellInput from './MemberCellInput'
 // 팀원 명단: 관리 › 팀장 · 팀원(관리자) 탭과 성과관리 › 팀원관리 › 초대 · 계정(팀장)에서 같이 쓴다. 추가 · 초대 메일 · 목록 관리.
 //   팀장은 자기가 추가한 사람만 보고 관리하고, 관리자는 모두(누가 추가했는지 함께) 본다.
 //   추가하면 권한 시트 「사용자」 탭에 팀원으로 바로 적힌다(역할을 바꾸는 것은 관리자의 「권한」 탭에서).
@@ -157,8 +158,10 @@ export default function MembersPanel({
       await fn()
       onChanged()
       setNote({ ok: true, text: okText })
+      return true
     } catch (e) {
       setNote({ ok: false, text: errText(e, '저장하지 못했습니다.') })
+      return false
     } finally {
       setBusy(false)
     }
@@ -274,8 +277,12 @@ export default function MembersPanel({
   const saveSendTo = (u: AccessUser, v: string) =>
     v.trim() !== (u.sendTo ?? '') &&
     void run(() => updateUsers(data.id, (users) => users.map((x) => (x.email === u.email ? { ...x, sendTo: v.trim() } : x)), me, [`받는 메일: ${logWho(u)} → ${v.trim() || '(Gmail)'}`]), '받는 메일을 저장했습니다.')
-  const saveField = (u: AccessUser, patch: Partial<AccessUser>, what: string) =>
-    void run(() => updateUsers(data.id, (users) => users.map((x) => (x.email === u.email ? { ...x, ...patch } : x)), me, [what]), '저장했습니다.')
+  const fieldQueue=useRef<Promise<unknown>>(Promise.resolve())
+  const saveField = (u:AccessUser,patch:Partial<AccessUser>,what:string) => {
+    const request=fieldQueue.current.then(()=>run(()=>updateUsers(data.id,users=>users.map(x=>x.email===u.email?{...x,...patch}:x),me,[what]),'저장했습니다.'))
+    fieldQueue.current=request.catch(()=>undefined)
+    return request
+  }
   function saveEmail(u: AccessUser, v: string) {
     const raw = v.trim().toLowerCase()
     if (!raw) return
@@ -380,7 +387,7 @@ export default function MembersPanel({
           )
         return mine ? <CellInput value={u.team} placeholder="—" disabled={busy} onSave={(v) => saveField(u, { team: v }, `팀: ${logWho(u)} → ${v || '(없음)'}`)} /> : u.team || '—'
       case 'grade':
-        return mine ? <CellInput value={u.grade??''} placeholder="직급 입력" disabled={busy} onSave={(v)=>saveField(u,{grade:v},`직급: ${logWho(u)} → ${v||'미입력'}`)}/> : u.grade||'—'
+        return mine ? <CellInput ariaLabel={`${u.name||'사용자'} 직급`} value={u.grade??''} placeholder="직급 입력" onSave={(v)=>saveField(u,{grade:v},`직급: ${logWho(u)} → ${v||'미입력'}`)}/> : u.grade||'—'
       case 'role':
         // 역할은 관리자만 바꾼다(자기 자신은 못 바꿈 -- 관리자가 없어지지 않게)
         return isAdmin && u.email !== me ? (
@@ -1606,20 +1613,3 @@ function TeamCell({
   )
 }
 
-// 표 칸에서 바로 고치기(칸을 떠나거나 Enter면 저장)
-function CellInput({ value, placeholder, disabled, onSave }: { value: string; placeholder?: string; disabled?: boolean; onSave: (v: string) => void }) {
-  const [v, setV] = useState(value)
-  // 다른 곳에서 바뀐 값(맞추기 · 다시 읽기)을 따라간다
-  useEffect(() => setV(value), [value])
-  return (
-    <input
-      value={v}
-      disabled={disabled}
-      onChange={(e) => setV(e.target.value)}
-      onBlur={() => v.trim() !== value && onSave(v.trim())}
-      onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-      placeholder={placeholder}
-      className="-mx-[7px] -my-1 h-6 w-[calc(100%+14px)] min-w-[90px] rounded-control border border-transparent bg-transparent px-1.5 text-[length:calc(14px*var(--ui-fs,1))] text-inherit outline-none hover:border-hairline focus:border-accent focus:bg-white"
-    />
-  )
-}
