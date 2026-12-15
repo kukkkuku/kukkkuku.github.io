@@ -1,4 +1,4 @@
-import { appendReportImport } from '../../utils/workReportAppend'
+import { appendReportImport, reportImportReconciliation } from '../../utils/workReportAppend'
 import { actualUpdates } from '../../utils/workReportActualSync'
 import { reportTeamAssignees, reportPersonRank } from '../../utils/reportAssignments'
 import { normalizeReportName } from '../../utils/reportDirectors'
@@ -142,7 +142,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
   const people=[...personMap.values()]
   const rows = source.map((r) => reportRowDefaults({ ...r, ...reportEditsFor(r,edits), key: r.key, months: r.months }, people, !!template?.fields?.includes('Z'),reportYear))
   const baseExcel=reportExcelLines(rows,findReportPerson(people,'김의석','디자인연구소'),people.find(person=>normalizeReportName(person.name)==='김용진'))
-  const fullExcelLines=applyReportReview(baseExcel,review).map(line=>{if(line.values[28]||review.patches[line.id]?.[28]!==undefined)return line;const values=[...line.values];values[28]=`${reportYear}-01-02`;return {...line,values}})
+  const fullExcelLines=applyReportReview(baseExcel,review).map(line=>{if(line.imported||line.values[28]||review.patches[line.id]?.[28]!==undefined)return line;const values=[...line.values];values[28]=`${reportYear}-01-02`;return {...line,values}})
   const listRows=reportReviewToTasks(fullExcelLines,rows,review.common,true)
   const isSelected=(row:ReportListRow)=>!excluded.has(row.sourceKey)&&!row.excelIds.some(id=>excluded.has(`list:${id}`))
   const filtered=listRows.filter(row=>matchesReportView(row,filters))
@@ -192,6 +192,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
 
   function removeLines(ids:string[]){setReview(old=>({...old,removed:[...new Set([...old.removed,...ids])],removedBatches:[...(old.removedBatches??[]),ids]}))}
   function undoRemoval(){setReview(old=>{const batch=old.removedBatches?.[old.removedBatches.length-1]??old.removed.slice(-1);return {...old,removed:old.removed.filter(id=>!batch.includes(id)),removedBatches:old.removedBatches?.slice(0,-1)}})}
+  const importReconciliation=importPreview?reportImportReconciliation(fullExcelLines,importPreview.lines):null
   const allSelected = filtered.length > 0 && selected.length === filtered.length
   async function loadData(file:File){
     setBusy(true);setError('')
@@ -210,7 +211,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
     const {lines,...audit}=importPreview
     const merged=appendReportImport(fullExcelLines,review,lines)
     if(!listRows.length){setTemplate(importTemplate??defaultTemplate.current);setReportYear(year);setFileKind(kind);setSourceSnapshot([]);setPptTemplate(null);setEdits({});setExcluded(new Set());setStorageBase(`work-report-import:v1:${accountScope()}:${crypto.randomUUID()}`);setDocumentId(`${reportDocumentId(year,kind)}:${crypto.randomUUID()}`);setSavedFingerprint('')}
-    setReview(merged.review);setImportAudit(audit);setTemplateOnlyApproved(true);resetFilters();setView('excel');setPlanStage('plan');setImportPreview(null);setError('');setMessage(`${merged.added}행을 추가했습니다. 기존과 같은 ${merged.duplicates}행은 중복 추가하지 않았습니다. 주황색 행을 확인한 뒤 저장해 주세요.`)
+    setReview(merged.review);setImportAudit(audit);setTemplateOnlyApproved(true);resetFilters();setView('excel');setPlanStage('plan');setImportPreview(null);setError('');setMessage(`엑셀 ${merged.added}행을 반영했습니다. 같은 과제의 PPT 자동 생성 담당자 중 원본에 없는 ${merged.pptExcluded}행은 제외하고 ${merged.pptUpdated}행은 원본 값으로 교체했습니다. 기존·업로드 중복 ${merged.duplicates}행은 추가하지 않았습니다. 확인 후 저장해 주세요.`)
   }
   async function loadTemplate(file: File) {
     setBusy(true); setError(''); setMessage('')
@@ -350,7 +351,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
 
   const editActions=<>{review.removed.length>0&&<Button size="sm" onClick={undoRemoval}><RotateCcw size={14}/>삭제 취소</Button>}<span className="whitespace-nowrap text-xs text-label-2">{filtered.length!==listRows.length&&`${reportTaskCount(filtered)}개 표시 · `}{reportTaskCount(selectedTasks)}개 업무 · 팀별 {selectedTasks.length}행 · 엑셀 {selectedCount}행</span></>
   return <section className="space-y-2">
-    {importPreview&&<WorkReportImportDialog appendMode={listRows.length>0} fixedYear={listRows.length?reportYear:undefined} fixedKind="plan" preview={importPreview} outputTemplateName={importTemplate?.name??'기본 OW 양식'} fallbackYear={reportYear} documents={documents} onClose={()=>setImportPreview(null)} onApply={applyImport} onTemplateOnly={importTemplate?()=>{setTemplate(importTemplate);setTemplateOnlyApproved(true);setImportPreview(null);setMessage(`출력 양식만 변경했습니다. 업로드한 업무 데이터는 포함하지 않으며 현재 작성본 ${selectedCount}행을 출력합니다.`)}:undefined}/>}
+    {importPreview&&<WorkReportImportDialog appendMode={listRows.length>0} fixedYear={listRows.length?reportYear:undefined} reconciliation={importReconciliation??undefined} fixedKind="plan" preview={importPreview} outputTemplateName={importTemplate?.name??'기본 OW 양식'} fallbackYear={reportYear} documents={documents} onClose={()=>setImportPreview(null)} onApply={applyImport} onTemplateOnly={importTemplate?()=>{setTemplate(importTemplate);setTemplateOnlyApproved(true);setImportPreview(null);setMessage(`출력 양식만 변경했습니다. 업로드한 업무 데이터는 포함하지 않으며 현재 작성본 ${selectedCount}행을 출력합니다.`)}:undefined}/>}
     {showImportIssues&&importAudit&&<WorkReportImportDialog audit={importAudit} onClose={()=>setShowImportIssues(false)}/>}
     <h1 className="sr-only">업무실적,계획</h1>
     <nav aria-label="업무 작성 단계" className="flex w-fit max-w-full flex-wrap items-center gap-y-1 py-1">{([['task','과제계획','PPT'],['plan','업무계획','엑셀'],['actual','업무실적','실적 입력']] as const).map(([step,title,sub],index)=><div key={step} className="flex min-w-0 items-center"><button type="button" disabled={busy} aria-current={stage===step?'step':undefined} aria-label={`${index+1}단계 ${title}`} onClick={()=>void changeStage(step)} className={`flex min-w-0 items-center gap-2 rounded-control px-2 py-1 text-left ${stage===step?'font-semibold text-accent':'text-label-2 hover:bg-black/[0.04]'}`}><span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-sm ${stage===step?'border-accent bg-accent text-white':'border-separator bg-white'}`}>{index+1}</span><span className="text-sm">{title}<span className="ml-2 text-xs font-normal text-label-3">{sub}</span></span></button>{index<2&&<span aria-hidden="true" className="mx-3 w-10 shrink-0 border-t border-separator"/>}</div>)}</nav>
@@ -359,7 +360,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
       <span role="status" aria-label="작성본 저장 상태" title="이 브라우저에 보관됩니다" className={documentSaved?'text-xs text-label-2':'text-xs text-accent'}>{documentSaved?'저장됨':'저장 필요'}</span>
       <span className="mx-1 h-5 border-l border-separator"/>
       <Button size="sm" disabled={busy||!template} onClick={()=>{setNewYear(reportYear);setNewKind(fileKind);setReplaceId(documentId);setPlanId('');setRebuildMode('new');setCreating(true)}}><Plus {...icSm}/>다시 만들기</Button><Button size="sm" disabled={busy||!template} onClick={()=>void saveDocument()}><Save {...icSm}/>저장</Button><span className="mx-1 h-5 border-l border-separator"/>
-      {stage==='task'&&<Button size="sm" disabled={busy} onClick={()=>pptRef.current?.click()}><Upload {...icSm}/>PPT 불러오기</Button>}{stage==='plan'&&<Button size="sm" disabled={busy} onClick={()=>importRef.current?.click()}><Upload {...icSm}/>엑셀 업로드 · 추가</Button>}
+      {stage==='task'&&<Button size="sm" disabled={busy} onClick={()=>pptRef.current?.click()}><Upload {...icSm}/>PPT 불러오기</Button>}{stage==='plan'&&<Button size="sm" disabled={busy} onClick={()=>importRef.current?.click()}><Upload {...icSm}/>엑셀 업로드</Button>}
       {fileKind==='actual'&&<Button size="sm" disabled={busy} onClick={()=>{setNewYear(reportYear);setNewKind('actual');setReplaceId(documentId);setPlanId('');setRebuildMode(documentId?'replace':'new');setCreating(true)}}><FilePenLine {...icSm}/>업무계획 불러오기</Button>}
       <input ref={importRef} type="file" accept=".xlsx" className="hidden" onChange={e=>{const f=e.target.files?.[0];if(f)void loadData(f)}}/>
 {fileKind==='actual'&&<Button size="sm" disabled={busy||!listRows.length} onClick={()=>void checkProgressUpdates()}><RotateCcw {...icSm}/>추진현황 업데이트{progressUpdates.updates.length>0?` (${progressUpdates.updates.length})`:''}</Button>}

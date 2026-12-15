@@ -5,7 +5,7 @@ import { reportValues, type ReportPerson } from './workReportExcel'
 import type { WorkReportRow } from './workReport'
 import { canonicalReportTeam } from './reportTeams'
 export type ReportCell=string|number|null
-export interface ReportExcelLine { imported?:boolean;id:string; sourceKey:string; values:ReportCell[]; supervisor?:boolean; reviewer?:ReportReviewerKind }
+export interface ReportExcelLine { pptGenerated?:boolean;imported?:boolean;id:string; sourceKey:string; values:ReportCell[]; supervisor?:boolean; reviewer?:ReportReviewerKind }
 export interface ReportReviewEdits { patches:Record<string,Record<number,string>>; removed:string[]; added:(ReportExcelLine&{afterId?:string})[]; removedBatches?:string[][]; order?:string[]; common?:Record<string,Record<string,string>> }
 export const emptyReportReview=():ReportReviewEdits=>({patches:{},removed:[],added:[]})
 export const REPORT_HEADERS=['NO','구분','본부/공통','LV1 (업무분장)','LV2 (세부업무)','LV3 (업무명)','과제/일반','과제명','난이도','중요도','신규/개선','본부','실','팀','이름','직급','직책','수행/점검','경력','희망','지시','교육','단위업무시간','반복주기','연간소요시간','성과지표','단위','년목표','착수 계획','중간 계획','완료 계획','착수 실적','중간 실적','완료 실적']
@@ -24,12 +24,12 @@ export function reportExcelLines(rows:WorkReportRow[],supervisor?:ReportPerson,o
     for(const row of group){
       for(const values of reportValues([row],true)){
         if(isReportDirector(String(values[14]??''),{Q:String(values[16]??'')})||(row.reviewers?.officeHead&&isProductOfficeHead(String(values[14]??''))))continue
-        result.push({id:`${row.key}:person:${encodeURIComponent(String(values[14]??''))}`,sourceKey:row.key,values})
+        result.push({pptGenerated:row.key.startsWith('ppt:'),id:`${row.key}:person:${encodeURIComponent(String(values[14]??''))}`,sourceKey:row.key,values})
       }
     }
     const last=group[group.length-1]
     const options=reportReviewersFor(last)
-    for(const kind of ['officeHead','director'] as const)if(options[kind])result.push({id:`${key}:${kind==='director'?'supervisor':'officeHead'}`,sourceKey:last.key,values:reportReviewerValues(last,kind,kind==='director'?supervisor:officeHead),supervisor:true,reviewer:kind})
+    for(const kind of ['officeHead','director'] as const)if(options[kind])result.push({pptGenerated:last.key.startsWith('ppt:'),id:`${key}:${kind==='director'?'supervisor':'officeHead'}`,sourceKey:last.key,values:reportReviewerValues(last,kind,kind==='director'?supervisor:officeHead),supervisor:true,reviewer:kind})
   }
   return result
 }
@@ -58,7 +58,7 @@ export function applyReportReview(base:ReportExcelLine[],edits:ReportReviewEdits
     return {...row,values}
   })
   return revised.map(row=>{
-    if(!row.supervisor)return row
+    if(!row.supervisor||row.imported)return row
     const parent=revised.find(r=>!r.supervisor&&r.sourceKey===row.sourceKey)
     if(!parent)return row
     const values=[...row.values]
