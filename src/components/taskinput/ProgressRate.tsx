@@ -56,6 +56,8 @@ export interface RateRow {
   group?: string // 실 탭: 업무구분(L1)
   tasks: Tasks
   sum?: boolean
+  focus?: boolean
+  items?: ProgressRow[]
 }
 export interface RateTable {
   key: string
@@ -151,7 +153,7 @@ export function buildRateTables(data: ProgressData, drafts: Drafts, l1s: string[
         const prior = list.get(id)
         const tasks = countRow(row)
         if (isGeneral(row)) tasks.general = tasks.endDone
-        list.set(id, { id, group: team, label: g.tag ? `${g.l2} [${g.tag}]` : g.l2, tasks: prior ? mergeTasks(prior.tasks, tasks) : tasks })
+        list.set(id, { id, items: [...(prior?.items ?? []), row], focus: g.tag === '중점', group: team, label: g.tag ? `${g.l2} [${g.tag}]` : g.l2, tasks: prior ? mergeTasks(prior.tasks, tasks) : tasks })
         offices.set(office, list)
       }
     }
@@ -162,10 +164,23 @@ export function buildRateTables(data: ProgressData, drafts: Drafts, l1s: string[
     return out
 }
 
+export function buildTeamRateTables(tables: RateTable[], team: string, drafts: Drafts): RateTable[] {
+  const source=tables.filter(t=>t.key!=='sum').flatMap(t=>t.rows.filter(r=>!r.sum&&r.group===team))
+  return [true,false].map(focus=>{
+    const rows=source.map(row=>{
+      const matches=(item:ProgressRow)=>{const category=effectiveField(item,item.isNew?undefined:drafts.edits[item.key],'category').trim();return (row.focus===true&&!['일반','일상'].includes(category))===focus}
+      return {...row,id:`${row.id}:${focus?'focus':'general'}`,items:row.items?.filter(matches),tasks:Object.fromEntries(Object.entries(row.tasks).map(([metric,items])=>[metric,items.filter(matches)])) as Tasks}
+    }).filter(row=>row.items?.length||Object.values(row.tasks).some(items=>items.length))
+    return {key:`team:${team}:${focus?'focus':'general'}`,title:focus?'중점과제':'일반과제',firstHead:'업무구분',rows:[...rows,{id:'total',label:'소계',sum:true,tasks:rows.reduce((a,r)=>mergeTasks(a,r.tasks),emptyTasks())}]}
+  })
+}
+
 export default function ProgressRate({ data, drafts, l1s, asOfDefault }: { data: ProgressData; drafts: Drafts; l1s: string[]; asOfDefault: string | null }) {
   const weekCols = data.weekCols
   const [asOf, setAsOf] = useState<string>(asOfDefault ?? weekCols[weekCols.length - 1]?.key ?? '')
-  const [tab, setTab] = useState('sum')
+  const [tab, setTab] = useState('')
+  const [selectedTeam,setSelectedTeam]=useState('')
+  const [teamKind,setTeamKind]=useState('focus')
   const [list, setList] = useState<{ title: string; rows: ProgressRow[] } | null>(null)
   const [over, setOverState] = useState<Record<string, number>>(() => loadOver(data.tabTitle))
   useEffect(() => setOverState(loadOver(data.tabTitle)), [data.tabTitle])
@@ -207,7 +222,14 @@ export default function ProgressRate({ data, drafts, l1s, asOfDefault }: { data:
   }
   const autoOf = (t: RateTable, r: RateRow, m: Metric): number =>
     r.sum ? t.rows.filter((x) => !x.sum).reduce((n, x) => n + valueOf(t, x, m), 0) : r.tasks[m].length
-  const cur = tables.find((t) => t.key === tab) ?? tables[0]
+  const officeTables=tables.filter(t=>t.key!=='sum')
+  const teams=[...new Set(officeTables.flatMap(t=>t.rows.filter(r=>!r.sum).map(r=>r.group??'')).filter(Boolean))]
+  const team=teams.includes(selectedTeam)?selectedTeam:teams[0]??''
+  const teamTables=buildTeamRateTables(tables,team,drafts)
+  const teamView=tab==='teams'
+  const cur = teamView ? teamTables[teamKind==='focus'?0:1] : tables.find((t) => t.key === tab) ?? officeTables[0] ?? tables[0]
+  const navigation=[...officeTables,tables[0],{key:'teams',title:'팀별'}]
+
   const asOfLabel = (() => {
     const w = weekCols.find((x) => x.key === asOf)
     return w ? `${w.month}월 ${w.week}주` : ''
@@ -376,21 +398,30 @@ export default function ProgressRate({ data, drafts, l1s, asOfDefault }: { data:
       {/* 탭: 합산 · 실별 */}
       <div className="flex items-center gap-2">
       <div role="tablist" aria-label="진척률 탭" className="mt-4 flex h-[38px] w-full min-w-0 overflow-x-auto items-center gap-0.5 rounded-t-[10px] [background:var(--tabbar-bg,rgb(0_0_0/0.04))] px-2">
-        {tables.map((t) => (
+        {navigation.map((t) => (
           <button
             key={t.key}
             role="tab"
-            aria-selected={cur.key === t.key}
+            aria-selected={teamView ? t.key==='teams' : cur.key === t.key}
             onClick={() => setTab(t.key)}
             className={`h-[26px] rounded-[10px] px-[11px] text-[length:calc(13px*var(--ui-fs,1))] transition-colors ${
-              cur.key === t.key ? 'l1-tab-on font-semibold text-label' : 'font-medium text-label-2 hover:bg-black/[0.06] hover:text-label'
+              (teamView ? t.key==='teams' : cur.key === t.key) ? 'l1-tab-on font-semibold text-label' : 'font-medium text-label-2 hover:bg-black/[0.06] hover:text-label'
             }`}
           >
-            {t.title}
+            {t.title.replace(/ 업무진척률$/,'')}
           </button>
         ))}
       </div>
       </div>
+
+      {teamView && <div className="mt-3 flex flex-wrap items-center gap-3">
+        <Select aria-label="진척률 담당팀" value={team} onChange={e=>setSelectedTeam(e.target.value)} className="h-8 rounded-control border border-hairline px-2 text-sm">
+          {teams.map(name=><option key={name} value={name}>{name}</option>)}
+        </Select>
+        <div role="tablist" aria-label="팀별 과제 구분" className="flex gap-1 rounded-control bg-subtle p-1">
+          {[['focus','중점과제'],['general','일반과제']].map(([key,label])=><button key={key} role="tab" aria-selected={teamKind===key} onClick={()=>setTeamKind(key)} className={`rounded-control px-3 py-1 text-sm ${teamKind===key?'bg-white font-semibold shadow-sm':'text-label-2'}`}>{label}</button>)}
+        </div>
+      </div>}
 
       <RateTableView
         table={cur}
@@ -402,7 +433,7 @@ export default function ProgressRate({ data, drafts, l1s, asOfDefault }: { data:
         caption={`${asOfLabel} 기준 · 착수 계획 = 회색 S(또는 회색 시작) · 착수 실적 = 분홍 S(또는 분홍 시작) · 완료 계획 = F(또는 회색 끝) · 완료 실적 = 분홍 완 · 회색 계획이 없는 과제는 분홍 실적 시점을 계획으로 봄`}
       />
       {cur.rows.length <= 1 && (
-        <p className="mt-6 text-center text-[length:calc(14px*var(--ui-fs,1))] text-label-3">{cur.key === 'sum' ? '[중점] 구분이 없습니다.' : '셀 과제가 없습니다.'}</p>
+        <p className="mt-6 text-center text-[length:calc(14px*var(--ui-fs,1))] text-label-3">{teamView ? '해당 구분의 과제가 없습니다.' : cur.key === 'sum' ? '[중점] 구분이 없습니다.' : '셀 과제가 없습니다.'}</p>
       )}
 
       {menu && (
