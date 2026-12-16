@@ -11,6 +11,7 @@ import { isReportDirector } from './reportDirectors'
 // Shared task identities and field revisions, independent of either screen's layout.
 // Spreadsheet writes still use the existing guarded save pipeline.
 export const SHARED_TASK_EVENT='pace:shared-report-tasks'
+export const SHARED_TASK_SYNC_PAUSED=true
 type Field='task'|'category'|'group'|'type'|'team'|'assignees'|'planStart'|'planMid'|'planEnd'|'actualStart'|'actualMid'|'actualEnd'
 type Values=Partial<Record<Field,string>>
 interface Value {value:string;writer:string;revision:number;edited:boolean}

@@ -1,4 +1,4 @@
-import { syncProgressTasks, sharedTaskErrorMessage, SHARED_TASK_EVENT } from '../../utils/sharedReportTasks'
+import { syncProgressTasks, sharedTaskErrorMessage, SHARED_TASK_SYNC_PAUSED, SHARED_TASK_EVENT } from '../../utils/sharedReportTasks'
 import { reportTaskCount } from '../../utils/reportTaskIdentity'
 import SheetWriteStatus from './SheetWriteStatus'
 import { withSheetWriteSession } from '../../utils/sheetSources'
@@ -1378,7 +1378,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
   }
   const [taskLinkTick,setTaskLinkTick]=useState(0)
   useEffect(()=>{const refresh=()=>setTaskLinkTick(n=>n+1);window.addEventListener(SHARED_TASK_EVENT,refresh);window.addEventListener('storage',refresh);return()=>{window.removeEventListener(SHARED_TASK_EVENT,refresh);window.removeEventListener('storage',refresh)}},[])
-  useEffect(()=>{if(view==='report'||!data||archiveRef.current||saving||loading)return;let active=true;void syncProgressTasks(data,drafts).then(next=>{if(active&&next!==drafts)applyDrafts(next)},e=>{if(active)setError(sharedTaskErrorMessage(e))});return()=>{active=false}},[data,drafts,view,saving,loading,taskLinkTick])
+  useEffect(()=>{if(SHARED_TASK_SYNC_PAUSED||view==='report'||!data||archiveRef.current||saving||loading)return;let active=true;void syncProgressTasks(data,drafts).then(next=>{if(active&&next!==drafts)applyDrafts(next)},e=>{if(active)setError(sharedTaskErrorMessage(e))});return()=>{active=false}},[data,drafts,view,saving,loading,taskLinkTick])
   function updateDrafts(next: Drafts | ((cur: Drafts) => Drafts), kind = '') {
     if (archiveRef.current || saving) return // 지난 연도와 저장 중에는 새 편집을 받지 않는다
     const cur = draftsRef.current

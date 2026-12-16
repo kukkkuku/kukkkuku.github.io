@@ -47,7 +47,7 @@ import { boardViewKey } from '../../utils/progressBoard'
 import { THEMES, onThemeChange, readTheme, setTheme, type ThemeKey } from '../../utils/uiTheme'
 
 const TASK_ITEMS: { key: TaskMenu; label: string; Icon: LucideIcon }[] = [
-  { key: 'report', label: '업무실적,계획', Icon: FileSpreadsheet },
+  { key: 'report', label: '업무 계획 실적', Icon: FileSpreadsheet },
   { key: 'progress', label: '추진현황', Icon: ChartGantt },
   { key: 'rate', label: '진척률', Icon: Gauge },
 ]

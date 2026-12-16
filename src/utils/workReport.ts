@@ -1,5 +1,5 @@
 import { canonicalReportTeam } from './reportTeams'
-// 업무실적·계획 화면 모델. 공유 과제 연결을 통해 추진현황과 공통 항목을 교환한다.
+// 업무 계획 실적 화면 모델. 공유 과제 연결을 통해 추진현황과 공통 항목을 교환한다.
 import { effectiveCells, effectiveField, type Drafts, type ProgressData, type ProgressRow } from './progressBoard'
 import { exportRows } from './progressExport'
 
