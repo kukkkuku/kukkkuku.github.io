@@ -156,7 +156,10 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
   useEffect(()=>{const refresh=()=>setLinkTick(n=>n+1);window.addEventListener(SHARED_TASK_EVENT,refresh);window.addEventListener('storage',refresh);return()=>{window.removeEventListener(SHARED_TASK_EVENT,refresh);window.removeEventListener('storage',refresh)}},[])
   const linkFingerprint=JSON.stringify(fullExcelLines)
   useEffect(()=>{if(SHARED_TASK_SYNC_PAUSED)return;let active=true;void syncReportTasks(fullExcelLines,reportYear,`report:${documentId||storageBase}:${fileKind}:${linkInstance.current}`,fileKind).then(patches=>{if(!active)return;setLinkError('');if(Object.keys(patches).length)setReview(old=>({...old,patches:Object.fromEntries([...new Set([...Object.keys(old.patches),...Object.keys(patches)])].map(id=>[id,{...old.patches[id],...patches[id]}]))}))},e=>{if(active)setLinkError(sharedTaskErrorMessage(e))});return()=>{active=false}},[linkFingerprint,reportYear,documentId,fileKind,storageBase,linkTick])
-  const listRows=reportReviewToTasks(fullExcelLines,rows,review.common,true)
+  const planCriteria=documents.find(document=>document.year===reportYear&&document.kind==='plan'&&document.ppt)?.ppt
+  const criteriaTemplate=(fileKind==='actual'?planCriteria:null)??pptTemplate??planCriteria??documents.find(document=>document.year===reportYear&&document.ppt)?.ppt
+  const taskSources=useMemo(()=>criteriaTemplate?[...rows,...pptCriteriaRows(criteriaTemplate)]:rows,[rows,criteriaTemplate])
+  const listRows=reportReviewToTasks(fullExcelLines,taskSources,review.common,true)
   const isSelected=(row:ReportListRow)=>!excluded.has(row.sourceKey)&&!row.excelIds.some(id=>excluded.has(`list:${id}`))
   const filtered=listRows.filter(row=>matchesReportView(row,filters))
   const listGroups=new Map<string,ReportListRow[]>()
@@ -259,7 +262,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
   }
   async function downloadProgress() {
     setBusy(true);setError('');setMessage('')
-    try { const progress=workReportToProgress(reportReviewToTasks(outputLines,rows,{},false,true),reportYear);await downloadProgressExcel(progress,{edits:{},newRows:[]},[...new Set(progress.rows.map(r=>r.l1))]);setMessage('같은 입력값으로 추진현황 엑셀을 만들었습니다. 추진현황에서 불러와 사용할 수 있습니다.') }
+    try { const progress=workReportToProgress(reportReviewToTasks(outputLines,taskSources,{},false,true),reportYear);await downloadProgressExcel(progress,{edits:{},newRows:[]},[...new Set(progress.rows.map(r=>r.l1))]);setMessage('같은 입력값으로 추진현황 엑셀을 만들었습니다. 추진현황에서 불러와 사용할 수 있습니다.') }
     catch(e){setError(e instanceof Error?e.message:'추진현황을 만들지 못했습니다.')}
     finally{setBusy(false)}
   }
@@ -371,7 +374,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
     if(next!=='actual')setPlanStage(next)
     setView(next==='task'?'list':'excel')
   }
-  const outputActions=<>{stage==='task'&&<>{onCreateProgress&&<Button size="sm" disabled={busy||!outputLines.length} onClick={()=>onCreateProgress?.(reportYear,reportReviewToTasks(outputLines,rows,{},false,true))}><FileSpreadsheet {...icSm}/>추진현황 만들기</Button>}<Button size="sm" disabled={busy||!outputLines.length} onClick={()=>void downloadProgress()}><Download {...icSm}/>추진현황 엑셀</Button></>}{stage!=='task'&&view==='excel'&&<Button size="sm" variant="primary" disabled={busy||!outputLines.length||!template||unimportedTemplate} onClick={()=>void download()}><Download {...icSm}/>{busy?'처리 중…':`${reportYear}년 ${fileKind==='plan'?'계획':'실적'} 다운로드 (${selectedCount}행)`}</Button>}</>
+  const outputActions=<>{stage==='task'&&<>{onCreateProgress&&<Button size="sm" disabled={busy||!outputLines.length} onClick={()=>onCreateProgress?.(reportYear,reportReviewToTasks(outputLines,taskSources,{},false,true))}><FileSpreadsheet {...icSm}/>추진현황 만들기</Button>}<Button size="sm" disabled={busy||!outputLines.length} onClick={()=>void downloadProgress()}><Download {...icSm}/>추진현황 엑셀</Button></>}{stage!=='task'&&view==='excel'&&<Button size="sm" variant="primary" disabled={busy||!outputLines.length||!template||unimportedTemplate} onClick={()=>void download()}><Download {...icSm}/>{busy?'처리 중…':`${reportYear}년 ${fileKind==='plan'?'계획':'실적'} 다운로드 (${selectedCount}행)`}</Button>}</>
 
   const editActions=<>{review.removed.length>0&&<Button size="sm" onClick={undoRemoval}><RotateCcw size={14}/>삭제 취소</Button>}<span className="whitespace-nowrap text-xs text-label-2">{filtered.length!==listRows.length&&`${reportTaskCount(filtered)}개 표시 · `}{reportTaskCount(selectedTasks)}개 업무 · 팀별 {selectedTasks.length}행 · 엑셀 {selectedCount}행</span></>
   return <section className="space-y-2">

@@ -1,3 +1,4 @@
+import { reportFocusResolver } from './reportFocusCriteria'
 import { reportReviewersFor, reportReviewerValues, type ReportReviewerKind } from './reportReviewerRows'
 import { isProductOfficeHead } from './reportAssignments'
 import { isReportDirector } from './reportDirectors'
@@ -79,7 +80,7 @@ export function reportReviewValues(lines:ReportExcelLine[]):ReportCell[][]{
 export interface ReportListRow extends WorkReportRow { excelIds:string[]; sourceKey:string }
 const columnName=(index:number)=>{let name='';for(let n=index+1;n;n=Math.floor((n-1)/26))name=String.fromCharCode(65+(n-1)%26)+name;return name}
 export function reportReviewToTasks(lines:ReportExcelLine[],source:WorkReportRow[],common:ReportReviewEdits['common']={},includeBlank=false,preserveSchedules=false):ReportListRow[]{
-  const result=new Map<string,ReportListRow>()
+  const result=new Map<string,ReportListRow>(),focusFor=reportFocusResolver(source)
   for(const line of lines){
     const v=line.values
     // Keep original Excel rows, but office heads/directors are not task assignees.
@@ -92,7 +93,7 @@ export function reportReviewToTasks(lines:ReportExcelLine[],source:WorkReportRow
     let task=result.get(key)
     if(!task){
       const ow={...Object.fromEntries(Array.from({length:20},(_,i)=>i+8).map(col=>[columnName(col),reportCellText(v[col],col)])),...original?.ow,...common?.[`list:${line.id}`],...Object.fromEntries([8,9,10,11,12].map(col=>[columnName(col),reportCellText(v[col],col)]))}
-      task={key:`list:${line.id}`,sourceKey:line.sourceKey,excelIds:[],sourceRow:original?.sourceRow??0,area:String(v[1]??''),category:String(v[3]??''),group:String(v[4]??''),task:String(v[5]??''),type:String(v[6]??''),team:canonicalReportTeam(String(v[13]??'')),assignees:'',status:original?.status??'',planStart:dates[0],planMid:dates[1],planEnd:dates[2],actualStart:dates[3],actualMid:dates[4],actualEnd:dates[5],months:original?.months??[],imported:original?.imported||lines.some(l=>l.imported&&l.sourceKey===line.sourceKey&&String(l.values[5]??'')===String(v[5]??'')),focus:original?.focus,sourceNote:original?.sourceNote,ow,assigneeOrderManual:common?.[`list:${line.id}`]?._assigneeOrderManual!==undefined?common[`list:${line.id}`]._assigneeOrderManual==='1':original?.assigneeOrderManual,assigneesInitialized:common?.[`list:${line.id}`]?._assigneesInitialized!==undefined?common[`list:${line.id}`]._assigneesInitialized==='1':original?.assigneesInitialized,officeManual:common?.[`list:${line.id}`]?._officeManual!==undefined?common[`list:${line.id}`]._officeManual==='1':original?.officeManual,peopleInfo:{}}
+      task={key:`list:${line.id}`,sourceKey:line.sourceKey,excelIds:[],sourceRow:original?.sourceRow??0,area:String(v[1]??''),category:String(v[3]??''),group:String(v[4]??''),task:String(v[5]??''),type:String(v[6]??''),team:canonicalReportTeam(String(v[13]??'')),assignees:'',status:original?.status??'',planStart:dates[0],planMid:dates[1],planEnd:dates[2],actualStart:dates[3],actualMid:dates[4],actualEnd:dates[5],months:original?.months??[],imported:original?.imported||lines.some(l=>l.imported&&l.sourceKey===line.sourceKey&&String(l.values[5]??'')===String(v[5]??'')),focus:focusFor(String(v[3]??''),String(v[4]??''))??original?.focus,sourceNote:original?.sourceNote,ow,assigneeOrderManual:common?.[`list:${line.id}`]?._assigneeOrderManual!==undefined?common[`list:${line.id}`]._assigneeOrderManual==='1':original?.assigneeOrderManual,assigneesInitialized:common?.[`list:${line.id}`]?._assigneesInitialized!==undefined?common[`list:${line.id}`]._assigneesInitialized==='1':original?.assigneesInitialized,officeManual:common?.[`list:${line.id}`]?._officeManual!==undefined?common[`list:${line.id}`]._officeManual==='1':original?.officeManual,peopleInfo:{}}
       // 담당자와 팀은 전용 필드에서 출력한다.
       for(const col of ['N','O','P','Q','R'])delete task.ow![col]
       task.ow!.H=String(v[7]??'')
