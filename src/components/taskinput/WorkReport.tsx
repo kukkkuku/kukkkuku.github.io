@@ -1,4 +1,4 @@
-import { syncReportTasks, SHARED_TASK_EVENT } from '../../utils/sharedReportTasks'
+import { syncReportTasks, sharedTaskErrorMessage, SHARED_TASK_EVENT } from '../../utils/sharedReportTasks'
 import { reportLiveIssues } from '../../utils/workReportIssues'
 import WorkReportCorrections from './WorkReportCorrections'
 import { appendReportImport, reportImportReconciliation } from '../../utils/workReportAppend'
@@ -148,9 +148,10 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
   const fullExcelLines=applyReportReview(baseExcel,review).map(line=>{if(line.imported||line.values[28]||review.patches[line.id]?.[28]!==undefined)return line;const values=[...line.values];values[28]=`${reportYear}-01-02`;return {...line,values}})
   const linkInstance=useRef(crypto.randomUUID())
   const [linkTick,setLinkTick]=useState(0)
+  const [linkError,setLinkError]=useState('')
   useEffect(()=>{const refresh=()=>setLinkTick(n=>n+1);window.addEventListener(SHARED_TASK_EVENT,refresh);window.addEventListener('storage',refresh);return()=>{window.removeEventListener(SHARED_TASK_EVENT,refresh);window.removeEventListener('storage',refresh)}},[])
   const linkFingerprint=JSON.stringify(fullExcelLines)
-  useEffect(()=>{try{const patches=syncReportTasks(fullExcelLines,reportYear,`report:${documentId||storageBase}:${fileKind}:${linkInstance.current}`,fileKind);if(Object.keys(patches).length)setReview(old=>({...old,patches:Object.fromEntries([...new Set([...Object.keys(old.patches),...Object.keys(patches)])].map(id=>[id,{...old.patches[id],...patches[id]}]))}))}catch{setCacheError('과제 연결 내용을 저장하지 못했습니다. 브라우저 저장 공간을 확인해 주세요.')}},[linkFingerprint,reportYear,documentId,fileKind,storageBase,linkTick])
+  useEffect(()=>{let active=true;void syncReportTasks(fullExcelLines,reportYear,`report:${documentId||storageBase}:${fileKind}:${linkInstance.current}`,fileKind).then(patches=>{if(!active)return;setLinkError('');if(Object.keys(patches).length)setReview(old=>({...old,patches:Object.fromEntries([...new Set([...Object.keys(old.patches),...Object.keys(patches)])].map(id=>[id,{...old.patches[id],...patches[id]}]))}))},e=>{if(active)setLinkError(sharedTaskErrorMessage(e))});return()=>{active=false}},[linkFingerprint,reportYear,documentId,fileKind,storageBase,linkTick])
   const listRows=reportReviewToTasks(fullExcelLines,rows,review.common,true)
   const isSelected=(row:ReportListRow)=>!excluded.has(row.sourceKey)&&!row.excelIds.some(id=>excluded.has(`list:${id}`))
   const filtered=listRows.filter(row=>matchesReportView(row,filters))
@@ -382,7 +383,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
       </div>
       <input ref={pptRef} type="file" accept=".pptx" className="hidden" onChange={e=>{const f=e.target.files?.[0];if(f)void loadCriteria(f)}}/><input ref={fileRef} type="file" accept=".xlsx" className="hidden" onChange={e=>{const f=e.target.files?.[0];if(f)void loadTemplate(f)}}/>
     </div>
-    {(cacheError||error)&&<p role="alert" className="rounded-control bg-danger-soft p-2 text-sm text-danger">{error||cacheError}</p>}
+    {(cacheError||error||linkError)&&<p role="alert" className="rounded-control bg-danger-soft p-2 text-sm text-danger">{error||cacheError||linkError}</p>}
     {unimportedTemplate&&<div role="alert" className="rounded-control border border-warning/30 bg-warning-soft p-3 text-sm"><p>업로드한 엑셀에는 {template?.dataRowCount}행이 있지만 현재 작성본은 {selectedCount}행입니다. 엑셀의 양식만 적용되어 업무 데이터가 아직 불러와지지 않았습니다.</p><div className="mt-2 flex flex-wrap gap-2"><Button size="sm" disabled={busy} onClick={()=>{if(template)void loadData(new File([template.bytes],template.name,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))}}>엑셀 전체 데이터 불러오기</Button><Button size="sm" variant="ghost" onClick={()=>setTemplateOnlyApproved(true)}>현재 작성본 {selectedCount}행으로 계속</Button></div></div>}
     {importAudit&&liveIssues.length>0&&<div role="alert" className="flex flex-wrap items-center gap-3 rounded-control border border-accent/30 bg-accent-soft p-3 text-sm"><div className="flex-1"><strong>화면에서 확인·수정할 항목 {liveIssues.length}건</strong><p className="mt-1 text-xs text-label-2">{[['hours','공수'],['date','일정'],['value','입력값'],['duplicate','중복 행']].map(([kind,label])=>`${label} ${liveIssues.filter(i=>i.kind===kind).length}건`).join(' · ')} — 자동으로 통일한 팀명과 빈 선택 항목은 제외했습니다.</p></div><Button size="sm" onClick={()=>setShowImportIssues(true)}>확인·수정하기</Button></div>}
     {message&&!/년 업무(?:계획|실적)을 저장했습니다/.test(message)&&<p role="status" className="text-xs text-label-2">{message}</p>}

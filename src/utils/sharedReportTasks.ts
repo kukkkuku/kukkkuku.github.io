@@ -24,14 +24,41 @@ const key=(year:number)=>`shared-report-tasks:v1:${accountScope()}:${year}`
 // Origin snapshots only detect edits within a mounted screen. Keeping those in
 // memory avoids duplicating thousands of imported rows in browser storage.
 const sessions=new Map<string,Record<string,Origin>>()
-function read(year:number):Store {
-  const storageKey=key(year),raw=localStorage.getItem(storageKey)
-  const s:Store=raw?JSON.parse(raw):{revision:0,tasks:{},origins:{}}
-  if(!s.tasks)throw Error('과제 연결 데이터를 읽지 못했습니다.')
-  if(!sessions.has(storageKey))sessions.set(storageKey,{})
-  return {...s,origins:sessions.get(storageKey)!}
+function database():Promise<IDBDatabase>{return new Promise((resolve,reject)=>{const request=indexedDB.open('pace-shared-report-tasks',1);request.onupgradeneeded=()=>request.result.createObjectStore('years');request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error??Error('과제 연결 저장소를 열지 못했습니다.'));request.onblocked=()=>reject(Error('과제 연결 저장소가 다른 창에서 사용 중입니다.'))})}
+async function stored<T>(mode:IDBTransactionMode,operation:(store:IDBObjectStore)=>IDBRequest<T>):Promise<T>{
+  const db=await database()
+  return new Promise((resolve,reject)=>{const tx=db.transaction('years',mode);let result:T;const request=operation(tx.objectStore('years'));request.onsuccess=()=>{result=request.result};tx.oncomplete=()=>{db.close();resolve(result)};tx.onerror=()=>{db.close();reject(tx.error??request.error)};tx.onabort=()=>{db.close();reject(tx.error??Error('과제 연결 저장이 중단됐습니다.'))}})
 }
-function write(year:number,s:Store,_before:string){const json=JSON.stringify({...s,origins:{}});if(localStorage.getItem(key(year))!==json){localStorage.setItem(key(year),json);window.dispatchEvent(new Event(SHARED_TASK_EVENT))}}
+let channel:BroadcastChannel|null=null
+try{channel=new BroadcastChannel(SHARED_TASK_EVENT);channel.onmessage=()=>window.dispatchEvent(new Event(SHARED_TASK_EVENT))}catch{/* Same-window updates still work when cross-tab messaging is unavailable. */}
+const queues=new Map<string,Promise<unknown>>()
+async function update<T>(year:number,action:(s:Store)=>T):Promise<T>{
+  const storageKey=key(year)
+  const perform=async()=>{
+    const saved=await stored<Store|undefined>('readonly',store=>store.get(storageKey))
+    // Keep the old copy until migration commits successfully. Do not clear drafts.
+    const legacy=!saved?localStorage.getItem(storageKey):null
+    const initial:Store=saved??(legacy?JSON.parse(legacy):{revision:0,tasks:{},origins:{}})
+    if(!initial||typeof initial.tasks!=='object'||Array.isArray(initial.tasks))throw Error('과제 연결 데이터 형식을 읽지 못했습니다.')
+    const s:Store={...initial,origins:JSON.parse(JSON.stringify(sessions.get(storageKey)??{}))}
+    const before=JSON.stringify({...initial,origins:{}}),result=action(s),persistent={...s,origins:{}}
+    const changed=before!==JSON.stringify(persistent)
+    if(!saved||changed)await stored('readwrite',store=>store.put(persistent,storageKey))
+    sessions.set(storageKey,s.origins)
+    if(legacy)localStorage.removeItem(storageKey)
+    if(changed)setTimeout(()=>{window.dispatchEvent(new Event(SHARED_TASK_EVENT));channel?.postMessage(storageKey)},0)
+    return result
+  }
+  const request=(queues.get(storageKey)??Promise.resolve()).catch(()=>undefined).then(async()=>{if(navigator.locks)return await navigator.locks.request(storageKey,perform);return await perform()})
+  queues.set(storageKey,request)
+  return request
+}
+export function sharedTaskErrorMessage(error:unknown):string{
+  const e=error as {name?:string;message?:string}|null
+  if(e?.name==='QuotaExceededError')return '과제 연결 저장 공간이 부족합니다. 작성 내용은 유지됩니다. 엑셀로 먼저 보관해 주세요.'
+  if(e?.name==='SecurityError'||e?.name==='InvalidStateError')return '브라우저가 과제 연결 저장소 접근을 막았습니다. 작성 내용은 유지됩니다.'
+  return `과제 연결을 처리하지 못했습니다. 작성 내용은 유지됩니다. (${e?.message||e?.name||'원인 확인 필요'})`
+}
 function origin(s:Store,id:string){return s.origins[id]??(s.origins[id]={bindings:{},snapshots:{}})}
 function resolve(s:Store,o:Origin,binding:string,name:string):Task|null {
   const alias=reportTaskIdentity(name);if(!alias)return null
@@ -57,7 +84,7 @@ function exchange(s:Store,t:Task,o:Origin,writer:string,raw:Values,allowed:Field
   o.snapshots[t.id]=next;return next
 }
 export function syncReportTasks(lines:ReportExcelLine[],year:number,writer:string,kind:'plan'|'actual'){
-  const s=read(year),before=JSON.stringify(s),o=origin(s,writer),weeks=blankProgress(year).weekCols
+  return update(year,s=>{const o=origin(s,writer),weeks=blankProgress(year).weekCols
   const groups=new Map<string,{task:Task;lines:ReportExcelLine[]}>()
   for(const line of lines){if(line.supervisor)continue;const task=resolve(s,o,line.id,reportCellText(line.values[5],5));if(!task)continue;const g=groups.get(task.id)??{task,lines:[]};g.lines.push(line);groups.set(task.id,g)}
   const patches:Record<string,Record<number,string>>={}
@@ -78,13 +105,15 @@ export function syncReportTasks(lines:ReportExcelLine[],year:number,writer:strin
     if(plans.every(f=>raw[f]!==undefined&&raw[f]===next[f]))task.planSpans=members.map(l=>({start:reportCellText(l.values[28],28),mid:reportCellText(l.values[29],29),end:reportCellText(l.values[30],30)})).filter(span=>!Object.values(span).some(v=>reportSchedulePoint(v,year,weeks).error))
     for(const f of allowed)if(columns[f]!==undefined)for(const line of members){if(next[f]!==raw[f]||(['task','category','group','type'].includes(f)&&reportCellText(line.values[columns[f]!],columns[f]!)!==next[f]))patches[line.id]={...patches[line.id],[columns[f]!]:next[f]!}}
   }
-  write(year,s,before);return patches
+  return patches
+  })
 }
 const linkClient=crypto.randomUUID()
 function progressWriter(data:ProgressData){return `progress:${data.spreadsheetId??data.source}:${data.tabTitle}:${linkClient}`}
-export function syncProgressTasks(data:ProgressData,drafts:Drafts):Drafts {
+export async function syncProgressTasks(data:ProgressData,drafts:Drafts):Promise<Drafts> {
   if(!data.year)return drafts
-  const year=data.year,s=read(year),before=JSON.stringify(s),writer=progressWriter(data),o=origin(s,writer)
+  const year=data.year
+  return update(year,s=>{const writer=progressWriter(data),o=origin(s,writer)
   const l1s=[...new Set([...data.rows,...drafts.newRows].map(r=>r.l1))],rows=exportRows(data,drafts,l1s),reports=buildWorkReportRows(data,drafts,l1s)
   let next:Drafts={...drafts,edits:{...drafts.edits},newRows:drafts.newRows.map(n=>({...n,fields:{...n.fields},cells:{...n.cells}}))}
   const linked=new Set<string>()
@@ -134,7 +163,7 @@ export function syncProgressTasks(data:ProgressData,drafts:Drafts):Drafts {
     n.fields={name:task.fields.task.value,category:task.fields.type?.value??'',team:task.fields.team?.value??'',assignees:task.fields.assignees?.value??''}
     next.newRows.push(n);o.bindings[`new:${n.id}`]=task.id
   }
-  write(year,s,before)
   if(JSON.stringify(next)===JSON.stringify(drafts))return drafts
   return next
+  })
 }
