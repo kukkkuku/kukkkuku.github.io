@@ -6,7 +6,7 @@
 // 목록: 흰 팝오버 · 고른 값 ✓ · 마우스를 올리면 #EFEFEF · ↑↓ Enter Esc
 import { Children, isValidElement, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Check } from 'lucide-react'
+import { Check, Trash2 } from 'lucide-react'
 
 interface Opt {
   value: string
@@ -14,6 +14,8 @@ interface Opt {
   disabled: boolean
 }
 type OptionProps = { value?: string | number; children?: ReactNode; disabled?: boolean }
+
+function labelText(node:ReactNode):string{return Children.toArray(node).map(child=>isValidElement(child)?labelText((child as ReactElement<OptionProps>).props.children):String(child)).join('')}
 
 function optionsOf(children: ReactNode): Opt[] {
   const out: Opt[] = []
@@ -29,6 +31,7 @@ function optionsOf(children: ReactNode): Opt[] {
 }
 
 export interface SelectProps {
+  onOptionDelete?: (value:string)=>void
   value?: string | number | null
   onChange?: (e: { target: { value: string } }) => void
   children?: ReactNode
@@ -39,7 +42,7 @@ export interface SelectProps {
   id?: string
 }
 
-export default function Select({ value, onChange, children, className = '', disabled, title, 'aria-label': ariaLabel, id }: SelectProps) {
+export default function Select({ value, onChange, onOptionDelete, children, className = '', disabled, title, 'aria-label': ariaLabel, id }: SelectProps) {
   const options = optionsOf(children)
   const cur = String(value ?? '')
   const selected = options.find((o) => o.value === cur) ?? options[0]
@@ -169,7 +172,7 @@ export default function Select({ value, onChange, children, className = '', disa
           >
             {options.map((o, i) => {
               const on = o.value === cur
-              return (
+              const option=(
                 <button
                   key={`${o.value}-${i}`}
                   type="button"
@@ -185,6 +188,7 @@ export default function Select({ value, onChange, children, className = '', disa
                   {o.label}
                 </button>
               )
+              return onOptionDelete&&o.value?<div key={`${o.value}-${i}`} className="flex items-center"><div className="min-w-0 flex-1">{option}</div><button type="button" aria-label={`${labelText(o.label)} 삭제`} title="작성본 삭제" className="mx-1 rounded p-1.5 text-label-3 hover:bg-danger-soft hover:text-danger" onClick={()=>{setOpen(false);onOptionDelete(o.value)}}><Trash2 size={14}/></button></div>:option
             })}
           </div>,
           document.body,

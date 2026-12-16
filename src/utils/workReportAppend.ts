@@ -5,11 +5,11 @@ const text=(v:unknown)=>String(v??'').normalize('NFC').replace(/\s+/g,' ').trim(
 const taskOf=(line:ReportExcelLine)=>reportTaskIdentity(text(line.values[5]))
 const key=(line:ReportExcelLine)=>JSON.stringify([taskOf(line),line.supervisor?'reviewer':normalizeReportTeam(text(line.values[13])),text(line.values[14])])
 const automatic=(line:ReportExcelLine)=>!line.imported&&(line.pptGenerated??line.id.startsWith('ppt:'))
+const signature=(line:ReportExcelLine)=>JSON.stringify(line.values.slice(1).map((v,i)=>i+1===13?normalizeReportTeam(text(v)):text(reportCellText(v,i+1))))
+const multiset=(lines:ReportExcelLine[])=>{const counts=new Map<string,number>();for(const l of lines)counts.set(signature(l),(counts.get(signature(l))??0)+1);return counts}
 export function reportImportReconciliation(current:ReportExcelLine[],incoming:ReportExcelLine[]){
-  const tasks=new Set(incoming.map(taskOf)),identities=new Set(incoming.map(key)),originals=new Map<string,ReportExcelLine>()
-  for(const line of incoming)if(!originals.has(key(line)))originals.set(key(line),line)
-  const same=(a:ReportExcelLine,b:ReportExcelLine)=>a.values.slice(1).every((v,i)=>i+1===13?normalizeReportTeam(text(v))===normalizeReportTeam(text(b.values[i+1])):text(reportCellText(v,i+1))===text(reportCellText(b.values[i+1],i+1)))
-  const replaced=current.filter(line=>tasks.has(taskOf(line))&&(automatic(line)||(line.imported&&(!originals.has(key(line))||!same(line,originals.get(key(line))!)))))
+  const tasks=new Set(incoming.map(taskOf)),identities=new Set(incoming.map(key)),replaced:ReportExcelLine[]=[]
+  for(const task of tasks){const old=current.filter(l=>taskOf(l)===task&&(automatic(l)||l.imported)),next=incoming.filter(l=>taskOf(l)===task),a=multiset(old),b=multiset(next);if(old.some(automatic)||a.size!==b.size||[...a].some(([k,n])=>b.get(k)!==n))replaced.push(...old)}
   return {unmatchedTasks:[...new Set(current.filter(line=>!tasks.has(taskOf(line))).map(taskOf))],ids:replaced.map(line=>line.id),excluded:replaced.filter(line=>!identities.has(key(line))).length,updated:replaced.filter(line=>identities.has(key(line))).length}
 }
 // The original Excel roster and values take precedence over PPT-generated defaults.
@@ -17,15 +17,14 @@ export function reportImportReconciliation(current:ReportExcelLine[],incoming:Re
 // are reconciled too, so older downloaded/reuploaded files can be cleaned.
 export function appendReportImport(current:ReportExcelLine[],review:ReportReviewEdits,incoming:ReportExcelLine[]){
   const reconciliation=reportImportReconciliation(current,incoming),replaced=new Set(reconciliation.ids)
-  const seen=new Set(current.filter(line=>!replaced.has(line.id)).map(key)),sources=new Map<string,string>(),added:ReportExcelLine[]=[]
+  const seen=multiset(current.filter(line=>!replaced.has(line.id))),sources=new Map<string,string>(),added:ReportExcelLine[]=[]
   const byTask=new Map<string,string>(),byTeam=new Map<string,string>()
   for(const line of current){const task=taskOf(line),team=normalizeReportTeam(text(line.values[13]));if(!byTask.has(task))byTask.set(task,line.sourceKey);const pair=JSON.stringify([task,team]);if(!byTeam.has(pair))byTeam.set(pair,line.sourceKey)}
   let duplicates=0
   const batch=crypto.randomUUID()
   for(const line of incoming){
-    const identity=key(line)
-    if(seen.has(identity)){duplicates++;continue}
-    seen.add(identity)
+    const identity=signature(line),remaining=seen.get(identity)??0
+    if(remaining>0){seen.set(identity,remaining-1);duplicates++;continue}
     const task=taskOf(line),team=normalizeReportTeam(text(line.values[13]))
     const existing=line.supervisor?byTask.get(task):byTeam.get(JSON.stringify([task,team]))
     if(!sources.has(line.sourceKey))sources.set(line.sourceKey,existing??`manual:upload:${batch}:${sources.size}`)
