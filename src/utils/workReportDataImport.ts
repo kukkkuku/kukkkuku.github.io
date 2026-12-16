@@ -92,7 +92,6 @@ export async function readWorkReportData(bytes:ArrayBuffer,name:string):Promise<
         if(parent)sourceKey=parent.sourceKey
         else{supervisor=false;add(index,16,texts[16],'연결할 업무 담당자 행을 찾지 못했습니다.','독립 행으로 보관했습니다. 업무 연결을 확인해 주세요.')}
       }
-      if(lines.some(l=>l.sourceKey===sourceKey&&l.values[14]===values[14]))add(index,14,texts[14],'같은 업무에 동일 담당자 행이 여러 개 있습니다.','행은 모두 보관했습니다. 중복 여부를 확인해 주세요.')
       lines.push({id:`ow:${sheet.id}:${index}`,sourceKey,values,supervisor,reviewer,imported:true})
     })
   }

@@ -21,7 +21,7 @@ export function reportLiveIssues(lines:ReportExcelLine[],year:number):ReportLive
     for(const [a,b] of [[28,29],[28,30],[29,30],[31,32],[31,33],[32,33]]){const first=dates.get(a),last=dates.get(b);if(first&&!first.error&&last&&!last.error&&first.index!==null&&last.index!==null&&(last.index<first.index||(first.day!==null&&last.day!==null&&last.day<first.day))&&!issues.some(i=>i.lineId===line.id&&i.col===b))add(b,'date',`${REPORT_HEADERS[a]} ${t(a)}보다 빠릅니다.`)}
     for(const [col,options]of [[6,['과제','일반','일상']],[8,['상','중','하']],[9,['상','중','하']],[10,['신규','개선']],[17,['수행','점검']]] as [number,string[]][])if(t(col)&&!options.includes(t(col)))add(col,'value',`선택 가능한 값: ${options.join(', ')}`,undefined,options)
     const identity=JSON.stringify([t(5).replace(/\s+/g,' '),normalizeReportTeam(t(13)),t(14)])
-    if(t(14)&&seen.has(identity))add(14,'duplicate','같은 업무·팀·담당자가 여러 행에 있습니다. 일정·공수가 다른 별도 업무인지 확인해 주세요.')
+    if(!line.imported&&t(14)&&seen.has(identity)&&!seen.get(identity)?.imported)add(14,'duplicate','같은 업무·팀·담당자가 여러 행에 있습니다. 일정·공수가 다른 별도 업무인지 확인해 주세요.')
     else seen.set(identity,line)
   })
   return issues

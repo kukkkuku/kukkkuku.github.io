@@ -87,7 +87,7 @@ export function reportReviewToTasks(lines:ReportExcelLine[],source:WorkReportRow
     if(line.supervisor||isReportDirector(String(v[14]??''),{Q:title})||isProductOfficeHead(String(v[14]??''))||/실장|연구소장/.test(title))continue
     if(!includeBlank&&!String(v[5]??'').trim())continue
     const dates=dateCols.map(c=>reportCellText(v[c],c))
-    const key=line.imported?JSON.stringify([reportTaskIdentity(String(v[5]??'')),canonicalReportTeam(String(v[13]??'')),...(preserveSchedules?[dates]:[])]):JSON.stringify([line.sourceKey,...v.slice(1,14),dates])
+    const key=line.imported?JSON.stringify([reportTaskIdentity(String(v[5]??'')),...(preserveSchedules?[canonicalReportTeam(String(v[13]??'')),dates]:[])]):JSON.stringify([line.sourceKey,...v.slice(1,14),dates])
     const original=source.find(r=>r.key===line.sourceKey)
     let task=result.get(key)
     if(!task){
@@ -99,6 +99,7 @@ export function reportReviewToTasks(lines:ReportExcelLine[],source:WorkReportRow
       task.ow!.C=String(v[2]??'')
       result.set(key,task)
     }
+    if(line.imported&&!preserveSchedules){const team=canonicalReportTeam(String(v[13]??''));if(team&&!task.team.split(', ').includes(team))task.team=[task.team,team].filter(Boolean).join(', ')}
     task.excelIds.push(line.id)
     if(line.imported&&!preserveSchedules){
       for(const [i,field]of (['planStart','planMid','planEnd','actualStart','actualMid','actualEnd'] as const).entries()){
@@ -122,14 +123,23 @@ export function editReportListRow(lines:ReportExcelLine[],review:ReportReviewEdi
   const existing=lines.filter(line=>original.excelIds.includes(line.id)),used=new Set<string>()
   const patches={...review.patches},added=[...review.added],removed=new Set(review.removed)
   const participants=edited.reviewers?{...edited,assignees:edited.assignees.split(/[,，/\n·]+/).map(n=>n.trim()).filter(name=>!(edited.reviewers!.director&&isReportDirector(name))&&!(edited.reviewers!.officeHead&&isProductOfficeHead(name))).join(', ')}:edited
-  const replacements=reportValues([participants],true).map(values=>{
-    const match=existing.find(line=>!used.has(line.id)&&String(line.values[14]??'')===String(values[14]??''))??existing.find(line=>!used.has(line.id)&&!String(line.values[14]??'').trim())
-    const id=match?.id??`manual:${crypto.randomUUID()}`
-    used.add(id);removed.delete(id)
-    if(!match)added.push({id,sourceKey:original.sourceKey,imported:edited.imported,values,afterId:original.excelIds[original.excelIds.length-1]})
-    if(match&&original.imported)for(const [i,field]of (['planStart','planMid','planEnd','actualStart','actualMid','actualEnd'] as const).entries())if(edited[field]===original[field])values[28+i]=match.values[28+i]
-    patches[id]=Object.fromEntries(values.map((value,col)=>[col,reportCellText(value,col)]))
-    return id
+  const beforeValues=reportValues([original],true)
+  const replacements=reportValues([participants],true).flatMap(proposed=>{
+    const samePerson=existing.filter(line=>!used.has(line.id)&&String(line.values[14]??'')===String(proposed[14]??''))
+    const matches=original.imported&&samePerson.length?samePerson:[samePerson[0]??existing.find(line=>!used.has(line.id)&&!String(line.values[14]??'').trim())]
+    return matches.map(match=>{
+      const values=[...proposed],id=match?.id??`manual:${crypto.randomUUID()}`
+      used.add(id);removed.delete(id)
+      if(match&&original.imported){
+        const before=beforeValues.find(v=>String(v[14]??'')===String(values[14]??''))
+        // A grouped task can contain repeated people with different teams/hours/dates.
+        // Only fields actually changed in the task editor are written back.
+        if(before)for(let col=0;col<34;col++)if(reportCellText(values[col],col)===reportCellText(before[col],col))values[col]=match.values[col]
+      }
+      if(!match)added.push({id,sourceKey:original.sourceKey,imported:edited.imported,values,afterId:original.excelIds[original.excelIds.length-1]})
+      patches[id]=Object.fromEntries(values.map((value,col)=>[col,reportCellText(value,col)]))
+      return id
+    })
   })
   for(const line of existing)if(!used.has(line.id))removed.add(line.id)
   const order:string[]=[];let inserted=false
