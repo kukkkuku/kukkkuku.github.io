@@ -20,7 +20,7 @@ export function reportRowDefaults(row:WorkReportRow,people:ReportPerson[],metric
   }
   const area=row.area.replace(/\s/g,'')
   const categoryArea=row.category.match(/브랜드\s*디자인|제품\s*디자인|SW\s*디자인|ESG\s*과제/)?.[0].replace(/\s/g,'')??''
-  return {...row,planStart:row.planStart||(year?`${year}-01-02`:''),area:['브랜드디자인','제품디자인','SW디자인','ESG과제'].includes(area)?area:categoryArea,team:canonicalReportTeam(row.team),ow,peopleInfo}
+  return {...row,planStart:row.planStart||(!row.imported&&year?`${year}-01-02`:''),area:['브랜드디자인','제품디자인','SW디자인','ESG과제'].includes(area)?area:categoryArea,team:canonicalReportTeam(row.team),ow,peopleInfo}
 }
 // 현재 계정의 저장된 평가 중 최신 팀원 정보를 우선한다.
 export function readReportMembers():ReportPerson[]{

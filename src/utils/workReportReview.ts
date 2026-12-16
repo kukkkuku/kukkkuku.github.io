@@ -3,6 +3,7 @@ import { isProductOfficeHead } from './reportAssignments'
 import { isReportDirector } from './reportDirectors'
 import { reportValues, type ReportPerson } from './workReportExcel'
 import type { WorkReportRow } from './workReport'
+import { reportTaskIdentity } from './reportTaskIdentity'
 import { canonicalReportTeam } from './reportTeams'
 export type ReportCell=string|number|null
 export interface ReportExcelLine { pptGenerated?:boolean;imported?:boolean;id:string; sourceKey:string; values:ReportCell[]; supervisor?:boolean; reviewer?:ReportReviewerKind }
@@ -77,14 +78,14 @@ export function reportReviewValues(lines:ReportExcelLine[]):ReportCell[][]{
 }
 export interface ReportListRow extends WorkReportRow { excelIds:string[]; sourceKey:string }
 const columnName=(index:number)=>{let name='';for(let n=index+1;n;n=Math.floor((n-1)/26))name=String.fromCharCode(65+(n-1)%26)+name;return name}
-export function reportReviewToTasks(lines:ReportExcelLine[],source:WorkReportRow[],common:ReportReviewEdits['common']={},includeBlank=false):ReportListRow[]{
+export function reportReviewToTasks(lines:ReportExcelLine[],source:WorkReportRow[],common:ReportReviewEdits['common']={},includeBlank=false,preserveSchedules=false):ReportListRow[]{
   const result=new Map<string,ReportListRow>()
   for(const line of lines){
     if(line.supervisor)continue
     const v=line.values
     if(!includeBlank&&!String(v[5]??'').trim())continue
     const dates=dateCols.map(c=>reportCellText(v[c],c))
-    const key=JSON.stringify([line.sourceKey,...v.slice(1,14),dates])
+    const key=line.imported?JSON.stringify([reportTaskIdentity(String(v[5]??'')),canonicalReportTeam(String(v[13]??'')),...(preserveSchedules?[dates]:[])]):JSON.stringify([line.sourceKey,...v.slice(1,14),dates])
     const original=source.find(r=>r.key===line.sourceKey)
     let task=result.get(key)
     if(!task){
@@ -97,6 +98,15 @@ export function reportReviewToTasks(lines:ReportExcelLine[],source:WorkReportRow
       result.set(key,task)
     }
     task.excelIds.push(line.id)
+    if(line.imported&&!preserveSchedules){
+      for(const [i,field]of (['planStart','planMid','planEnd','actualStart','actualMid','actualEnd'] as const).entries()){
+        const value=dates[i]
+        if(!value)continue
+        const previous=task[field]
+        // Display the full period, while retaining each original person's dates in Excel.
+        if(!previous||(i%3===0?value<previous:value>previous))task[field]=value
+      }
+    }
     const person=String(v[14]??'').trim()
     if(person){
       const names=task.assignees?task.assignees.split(', '):[]
@@ -115,6 +125,7 @@ export function editReportListRow(lines:ReportExcelLine[],review:ReportReviewEdi
     const id=match?.id??`manual:${crypto.randomUUID()}`
     used.add(id);removed.delete(id)
     if(!match)added.push({id,sourceKey:original.sourceKey,imported:edited.imported,values,afterId:original.excelIds[original.excelIds.length-1]})
+    if(match&&original.imported)for(const [i,field]of (['planStart','planMid','planEnd','actualStart','actualMid','actualEnd'] as const).entries())if(edited[field]===original[field])values[28+i]=match.values[28+i]
     patches[id]=Object.fromEntries(values.map((value,col)=>[col,reportCellText(value,col)]))
     return id
   })

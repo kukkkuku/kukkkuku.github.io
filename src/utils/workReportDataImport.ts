@@ -4,6 +4,7 @@ import { isUnscheduledReportDate } from './reportSchedule'
 import ExcelJS from 'exceljs'
 import { REPORT_HEADERS, type ReportCell, type ReportExcelLine } from './workReportReview'
 import type { ReportFileKind } from './workReportAnnual'
+import { reportTaskIdentity } from './reportTaskIdentity'
 import { canonicalReportTeam } from './reportTeams'
 
 export interface ReportImportIssue { sheet:string; cell:string; field:string; value:string; message:string; action:string }
@@ -81,7 +82,7 @@ export async function readWorkReportData(bytes:ArrayBuffer,name:string):Promise<
       for(const [a,b] of [[28,29],[28,30],[29,30],[31,32],[31,33],[32,33]])if(/^20\d{2}-\d{2}-\d{2}$/.test(String(values[a]))&&/^20\d{2}-\d{2}-\d{2}$/.test(String(values[b]))&&String(values[a])>String(values[b]))add(index,b,String(values[b]),'앞 단계보다 날짜가 빠릅니다.')
       const team=canonicalReportTeam(texts[13]);if(team!==texts[13]){values[13]=team;add(index,13,texts[13],`팀명을 ${team}(으)로 통일했습니다.`,'통일된 팀명으로 가져옵니다.')}
       for(let c=1;c<=sheet.columnCount;c++)if(![...map.values()].includes(c)&&row.getCell(c).text.trim())issues.push({sheet:sheet.name,cell:`${letter(c-1)}${index}`,field:'추가 열',value:row.getCell(c).text,message:'OW 표준 항목에 연결되지 않은 열입니다.',action:'이 값은 가져오지 않습니다. 필요한 내용은 원본 파일에서 표준 항목으로 옮겨 주세요.'})
-      const group=JSON.stringify([sheet.id,...values.slice(1,14),...values.slice(28)])
+      const group=JSON.stringify([reportTaskIdentity(String(values[5]??'')),team])
       if(!groups.has(group))groups.set(group,`manual:ow:${sheet.id}:group:${groups.size}`)
       let sourceKey=groups.get(group)!
       const reviewer=isReportDirector(texts[14],{Q:texts[16]},directors)?'director':isProductOfficeHead(texts[14])&&/실장/.test(texts[16].replace(/\s/g,''))?'officeHead':undefined
@@ -92,7 +93,7 @@ export async function readWorkReportData(bytes:ArrayBuffer,name:string):Promise<
         else{supervisor=false;add(index,16,texts[16],'연결할 업무 담당자 행을 찾지 못했습니다.','독립 행으로 보관했습니다. 업무 연결을 확인해 주세요.')}
       }
       if(lines.some(l=>l.sourceKey===sourceKey&&l.values[14]===values[14]))add(index,14,texts[14],'같은 업무에 동일 담당자 행이 여러 개 있습니다.','행은 모두 보관했습니다. 중복 여부를 확인해 주세요.')
-      lines.push({id:`ow:${sheet.id}:${index}`,sourceKey,values,supervisor,reviewer})
+      lines.push({id:`ow:${sheet.id}:${index}`,sourceKey,values,supervisor,reviewer,imported:true})
     })
   }
   if(!lines.length)throw new Error('가져올 업무 행이 없습니다. 3행 이후의 업무명(LV3)을 확인해 주세요.')
