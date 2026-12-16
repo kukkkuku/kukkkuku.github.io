@@ -62,10 +62,10 @@ const localMeta = (year: number): Meta => ({ spreadsheetId: null, source: 'local
 // 빈 표: L1 · L2 · L3 | 주 칸(1~12월) | 기본 열, 두 줄 머리글
 export function blankProgress(year: number, labels = DEFAULT_FIELD_LABELS): ProgressData {
   const weeks = yearWeeks(year)
-  const top: unknown[] = ['L1', 'L2', 'L3']
-  const sub: unknown[] = ['L1', 'L2', 'L3']
-  const merges: SheetMerge[] = [0, 1, 2].map((c) => ({ r1: 0, r2: 1, c1: c, c2: c }))
-  let c = 3
+  const top: unknown[] = ['H', 'L1', 'L2', 'L3']
+  const sub: unknown[] = ['H', 'L1', 'L2', 'L3']
+  const merges: SheetMerge[] = [0, 1, 2, 3].map((c) => ({ r1: 0, r2: 1, c1: c, c2: c }))
+  let c = 4
   for (let m = 1; m <= 12; m++) {
     const ws = weeks.filter((w) => w.month === m)
     ws.forEach((w) => {
@@ -84,7 +84,8 @@ export function blankProgress(year: number, labels = DEFAULT_FIELD_LABELS): Prog
   const raw: RawSheet = { title: localTitle(year), rows: [top, sub], merges, fills: [], notes: [] }
   const parsed = parseSheet(raw)
   if ('error' in parsed) throw new Error(parsed.error)
-  return { ...sheetToData(parsed, raw, localMeta(year)), year, local: true }
+  const base=sheetToData(parsed,raw,localMeta(year))
+  return {...base,headerStyle:{...base.headerStyle!,h:'000000',l2:'000000',l3:'000000'},year,local:true}
 }
 
 function argbHex(argb: string | undefined): string | null {

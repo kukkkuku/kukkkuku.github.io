@@ -1,3 +1,4 @@
+import { initializeReportStorage, reportStorageGet, reportStorageUpdate, reportStorageSet } from './reportStorage'
 import { accountScope } from './accountScope'
 import type { ReportImportAudit } from './workReportDataImport'
 import type { ReportEdits, WorkReportRow } from './workReport'
@@ -15,15 +16,17 @@ const listKey=()=>`work-report-documents:v1:${accountScope()}`
 const activeKey=()=>`${listKey()}:active`
 export const reportDocumentId=(year:number,kind:ReportFileKind)=>`${year}:${kind}`
 export function readReportDocuments():ReportDocument[]{
-  try{const value=JSON.parse(localStorage.getItem(listKey())??'[]');return Array.isArray(value)?value.filter(d=>d&&Number.isInteger(d.year)&&['plan','actual'].includes(d.kind)&&Array.isArray(d.sourceRows)&&d.edits&&d.review&&Array.isArray(d.excluded)).sort((a,b)=>b.year-a.year||b.updatedAt.localeCompare(a.updatedAt)||a.kind.localeCompare(b.kind)):[]}catch{return []}
+  try{const value=JSON.parse(reportStorageGet(listKey())??'[]');return Array.isArray(value)?value.filter(d=>d&&Number.isInteger(d.year)&&['plan','actual'].includes(d.kind)&&Array.isArray(d.sourceRows)&&d.edits&&d.review&&Array.isArray(d.excluded)).sort((a,b)=>b.year-a.year||b.updatedAt.localeCompare(a.updatedAt)||a.kind.localeCompare(b.kind)):[]}catch{return []}
 }
 export function activeReportDocument():ReportDocument|null{
-  try{return readReportDocuments().find(d=>d.id===localStorage.getItem(activeKey()))??null}catch{return null}
+  try{return readReportDocuments().find(d=>d.id===reportStorageGet(activeKey()))??null}catch{return null}
 }
-export function markReportDocument(id:string){localStorage.setItem(activeKey(),id)}
-export function saveReportDocument(document:ReportDocument){
-  const next=[...readReportDocuments().filter(d=>d.id!==document.id),document]
-  localStorage.setItem(listKey(),JSON.stringify(next));markReportDocument(document.id)
+export function markReportDocument(id:string){return reportStorageSet(activeKey(),id)}
+export async function saveReportDocument(document:ReportDocument){
+  await initializeReportStorage()
+  const raw=await reportStorageUpdate(listKey(),current=>JSON.stringify([...(JSON.parse(current??'[]') as ReportDocument[]).filter(d=>d.id!==document.id),document]))
+  const next=JSON.parse(raw) as ReportDocument[]
+  await markReportDocument(document.id)
   return next.sort((a,b)=>b.year-a.year||b.updatedAt.localeCompare(a.updatedAt)||a.kind.localeCompare(b.kind))
 }
 export function reportDocumentFingerprint(document:Pick<ReportDocument,'year'|'kind'|'ppt'|'sourceRows'|'edits'|'review'|'excluded'|'templateName'>){

@@ -31,7 +31,7 @@ export function workReportToProgress(rows: WorkReportRow[], year: number): Progr
     const actualMid=weekIndex(r.actualMid)
     if(actualMid!==null&&actualMid>=0&&actualMid<data.weekCols.length){const key=data.weekCols[actualMid].key;if(fills[key]!=='actual'&&weeks[key]==='F')delete weeks[key];fills[key]='actual'}
     const eligible=splitReportPeople(r.assignees).filter(name=>!isReportDirector(name,r.peopleInfo?.[name],directors)&&!/실장/.test((r.peopleInfo?.[name]?.Q??r.ow?.Q??'').replace(/\s/g,'')))
-    return {key:`report:${i}:${r.task}`,row:i+2,h:r.area||null,l1:r.category,l2:r.group,l2Tag:r.focus?'중점':null,l3:r.task,
+    return {key:`report:${i}:${r.task}`,row:i+2,h:r.area||r.category.match(/브랜드\s*디자인|제품\s*디자인|SW\s*디자인|ESG\s*과제|AI\s*과제/)?.[0]||null,l1:r.category,l2:r.group,l2Tag:r.focus?'중점':null,l3:r.task,
       values:{category:r.type,team:eligible.length||!r.assignees?r.team:'',assignees:eligible.join(', '),status:r.status,stageDev:r.actualMid,doneDate:r.actualEnd,note:[r.sourceNote,r.planMid?`중간보고계획: ${r.planMid}`:''].filter(Boolean).join('\n')},weeks,fills,bg:{},notes:{}}
   })
   // 동일 Lv3는 한 행으로 합친다. 계획은 모든 담당자의 기간을 합집합으로 칠한다.

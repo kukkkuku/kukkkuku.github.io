@@ -77,6 +77,7 @@ export default function ProgressRate({ data, drafts, l1s, asOfDefault }: { data:
   const weekCols = data.weekCols
   const [asOf, setAsOf] = useState<string>(asOfDefault ?? weekCols[weekCols.length - 1]?.key ?? '')
   const [tab, setTab] = useState('sum')
+  const [aggregationScope,setAggregationScope]=useState<'all'|'focus'>(()=>data.rows.some(row=>(row.l2Tag??'').includes('중점'))?'focus':'all')
   const [list, setList] = useState<{ title: string; rows: ProgressRow[] } | null>(null)
   const [over, setOverState] = useState<Record<string, number>>(() => loadOver(data.tabTitle))
   useEffect(() => setOverState(loadOver(data.tabTitle)), [data.tabTitle])
@@ -157,11 +158,11 @@ export default function ProgressRate({ data, drafts, l1s, asOfDefault }: { data:
     })
 
     // 합산: 해당 구분 안의 과제와 일반업무만 집계한다. 담당팀으로 다른 구분을 연결하지 않는다.
-    const focus = groups.filter(isFocus)
+    const focus = aggregationScope==='focus'?groups.filter(isFocus):groups
     const sumRows: RateRow[] = focus.map((g, i) => ({
       id: `f:${g.l1}␟${g.l2}`, label: `${i + 1}. ${g.l2}`, tasks: g.t,
     }))
-    const out: RateTable[] = [{ key: 'sum', title: '합산', firstHead: '중점과제 구분', rows: [...sumRows, total(sumRows, 'total', '계')], general: true }]
+    const out: RateTable[] = [{ key: 'sum', title: '합산', firstHead: aggregationScope==='focus'?'중점과제 구분':'전체 과제 구분', rows: [...sumRows, total(sumRows, 'total', '계')], general: true }]
     for (const sil of sils) {
       const list: RateRow[] = groups
         .filter((g) => g.sil === sil)
@@ -170,10 +171,10 @@ export default function ProgressRate({ data, drafts, l1s, asOfDefault }: { data:
     }
     return out
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, drafts, l1s, asOfIdx])
+  }, [data, drafts, l1s, asOfIdx,aggregationScope])
 
   // 칸 값: 고친 값 > (소계면 아래 줄 합) > 자동
-  const keyOf = (t: RateTable, r: RateRow, m: Metric) => `${t.key}|${r.id}|${m}`
+  const keyOf = (t: RateTable, r: RateRow, m: Metric) => `${t.key==='sum'&&aggregationScope==='all'?'sum:all':t.key}|${r.id}|${m}`
   const valueOf = (t: RateTable, r: RateRow, m: Metric): number => {
     const o = over[keyOf(t, r, m)]
     if (o !== undefined) return o
@@ -349,6 +350,7 @@ export default function ProgressRate({ data, drafts, l1s, asOfDefault }: { data:
       </ConfirmDialog>
 
       {/* 탭: 합산 · 실별 */}
+      <div className="flex items-center gap-2">
       <div role="tablist" aria-label="진척률 탭" className="mt-4 flex h-[38px] w-full min-w-0 overflow-x-auto items-center gap-0.5 rounded-t-[10px] [background:var(--tabbar-bg,rgb(0_0_0/0.04))] px-2">
         {tables.map((t) => (
           <button
@@ -363,6 +365,8 @@ export default function ProgressRate({ data, drafts, l1s, asOfDefault }: { data:
             {t.title}
           </button>
         ))}
+      </div>
+      {cur.key==='sum'&&<Select aria-label="합산 범위" value={aggregationScope} onChange={e=>setAggregationScope(e.target.value as 'all'|'focus')} className="mt-4 h-8 shrink-0 px-2 text-xs"><option value="all">전체 과제</option><option value="focus">중점 과제만</option></Select>}
       </div>
 
       <RateTableView

@@ -1,3 +1,4 @@
+import { withProgressHeaderTemplate } from '../../utils/progressHeaderTemplate'
 import { syncProgressTasks, sharedTaskErrorMessage, SHARED_TASK_SYNC_PAUSED, SHARED_TASK_EVENT } from '../../utils/sharedReportTasks'
 import { reportTaskCount } from '../../utils/reportTaskIdentity'
 import SheetWriteStatus from './SheetWriteStatus'
@@ -953,6 +954,15 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
     setMessage('')
     try {
       const m = materialize(d, dr, order)
+      let styled=m.data
+      const referenceLink=parseSheetUrl(sheetLink)
+      const cachedReference=[dataRef.current,...Object.values(shelfRef.current).map(p=>p.data)].find(item=>item?.year===2026&&item.headerStyle)
+      if(cachedReference)styled=withProgressHeaderTemplate(styled,cachedReference)
+      else if(referenceLink){
+        const referenceTabs=await fetchSpreadsheetTabs(referenceLink.spreadsheetId)
+        const referenceTab=referenceTabs.tabs.find(tab=>/2026\s*추진현황/.test(tab.title))
+        if(referenceTab){const reference=await readFromSheet(referenceLink.spreadsheetId,2026,referenceTab.title);styled=withProgressHeaderTemplate(styled,reference)}
+      }
       // 새 시트 만들기: 연도 이름의 새 구글시트 파일을 만들고 그 첫 탭에 표를 쓴다(만든 사람 소유 · 공유는 관리자가 손으로)
       let targetId = link?.spreadsheetId ?? ''
       if (newFile) targetId = await createSpreadsheet(`${d.year ?? now.getFullYear()} 실적관리`, [{ title: d.tabTitle, rows: [['']] }])
@@ -988,7 +998,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
         return
       if (!updateExisting && taken(tabTitle))
         throw new Error(`연결된 시트에 이미 「${d.tabTitle}」 탭이 있습니다. 시트에서 탭 이름을 바꾸거나 지운 뒤 다시 해 주세요.`)
-      const wb = buildProgressWorkbook(m.data, { edits: {}, newRows: [] }, order, {})
+      const wb = buildProgressWorkbook(styled, { edits: {}, newRows: [] }, order, {})
       const ws = wb.worksheets[0]
       const frozenCols = Object.keys(m.data.levelCols ?? {}).length + 1
       if (newFile)

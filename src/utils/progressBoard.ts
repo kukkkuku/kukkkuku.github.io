@@ -77,6 +77,7 @@ export interface FieldDef {
 
 // 머리글 색(시트 그대로, RRGGBB · 없으면 null)과 묶음 머리글(예: "CATCH UP 일정")
 export interface HeaderStyle {
+  h?: string | null
   l2: string | null
   l3: string | null
   months: Record<number, string | null>
@@ -375,7 +376,7 @@ export function buildHeaderStyle(header: ParsedHeader, raw: RawSheet, fields: Fi
       if (label && ids.length > 0) groups.push({ label, fieldIds: ids, bg: bg(top, m.c1) })
     }
   }
-  return { l2: at(top, header.l2Col), l3: at(top, header.l3Col), months, weeks, fields: fieldBg, groups }
+  return { h:header.hCol===null?null:at(top,header.hCol), l2: at(top, header.l2Col), l3: at(top, header.l3Col), months, weeks, fields: fieldBg, groups }
 }
 
 export function toProgressRows(

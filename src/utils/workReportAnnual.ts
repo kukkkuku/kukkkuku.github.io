@@ -1,3 +1,4 @@
+import { reportStorageGet } from './reportStorage'
 import type { ReportEdits } from './workReport'
 import type { ReportReviewEdits, ReportExcelLine } from './workReportReview'
 export type ReportFileKind='plan'|'actual'
@@ -9,9 +10,9 @@ export function legacyReportYear(edits:ReportEdits,fallback:number,review?:Repor
 }
 export function annualReportEdits(base:string,year:number,legacyYear:number):ReportEdits{
   try{
-    const saved=localStorage.getItem(`${base}:year:${year}`)
+    const saved=reportStorageGet(`${base}:year:${year}`)
     if(saved){const value=JSON.parse(saved);return value&&typeof value==='object'&&!Array.isArray(value)?value:{}}
-    const legacy=JSON.parse(localStorage.getItem(base)??'{}') as ReportEdits
+    const legacy=JSON.parse(reportStorageGet(base)??'{}') as ReportEdits
     return Object.fromEntries(Object.entries(legacy).flatMap(([key,patch])=>{
       const groups=[['planStart','planMid','planEnd'],['actualStart','actualMid','actualEnd']] as const
       const owners=groups.map(group=>group.map(name=>String(patch[name]??'').match(/^(20\d{2})/)).find(Boolean)?.[1]).map(value=>value?Number(value):null)

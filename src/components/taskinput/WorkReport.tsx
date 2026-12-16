@@ -1,3 +1,4 @@
+import { reportStorageGet, reportStorageWrite } from '../../utils/reportStorage'
 import { cachedReportReview, cachedReportEdits, recoverableReportDrafts, restoreReportDraft, trashReportDocument, deletedReportDocuments, archiveReportBeforeOverwrite } from '../../utils/workReportRecovery'
 import { syncReportTasks, sharedTaskErrorMessage, SHARED_TASK_SYNC_PAUSED, SHARED_TASK_EVENT } from '../../utils/sharedReportTasks'
 import { reportLiveIssues } from '../../utils/workReportIssues'
@@ -42,10 +43,10 @@ import type { Drafts, ProgressData } from '../../utils/progressBoard'
 const inputClass = 'h-8 w-full rounded-control border border-separator bg-white px-2.5 text-sm'
 
 function readEdits(key: string): ReportEdits {
-  try { const v = JSON.parse(localStorage.getItem(key) ?? '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {} } catch { return {} }
+  try { const v = JSON.parse(reportStorageGet(key) ?? '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {} } catch { return {} }
 }
 function readReview(key:string):ReportReviewEdits{
-  try{const value=JSON.parse(localStorage.getItem(key)??'null');return value&&value.patches&&Array.isArray(value.removed)&&Array.isArray(value.added)?value:emptyReportReview()}catch{return emptyReportReview()}
+  try{const value=JSON.parse(reportStorageGet(key)??'null');return value&&value.patches&&Array.isArray(value.removed)&&Array.isArray(value.added)?value:emptyReportReview()}catch{return emptyReportReview()}
 }
 export default function WorkReport({ data, drafts, l1s, onCreateProgress, onReadProgress }: { onReadProgress?:()=>Promise<ProgressData>;onCreateProgress?:(year:number,rows:WorkReportRow[])=>void;data: ProgressData; drafts: Drafts; l1s: string[] }) {
   const [initialDocument]=useState(activeReportDocument)
@@ -88,19 +89,17 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
   const [view,setView]=useState<'list'|'excel'>(initialDocument?.kind==='actual'||(initialDocument?.importAudit&&!initialDocument?.ppt)?'excel':'list')
   const stage=fileKind==='actual'?'actual':planStage
   const reviewKey=`${storageKey}:excel`
-  const [review,setReview]=useState<ReportReviewEdits>(()=>initialDocument?cachedReportReview(initialDocument):readReview(localStorage.getItem(`${storageKey}:excel`)!==null?`${storageKey}:excel`:reportYear===legacyYear?`${storageBase}:excel`:`${storageKey}:excel`))
+  const [review,setReview]=useState<ReportReviewEdits>(()=>initialDocument?cachedReportReview(initialDocument):readReview(reportStorageGet(`${storageKey}:excel`)!==null?`${storageKey}:excel`:reportYear===legacyYear?`${storageBase}:excel`:`${storageKey}:excel`))
   function changeReportYear(year:number){
     if(year===reportYear)return
     const saved=documents.find(d=>d.year===year&&d.kind===fileKind);if(saved){void openDocument(saved);return}
     setDocumentId('');setSavedFingerprint('')
     setEdits(annualReportEdits(storageBase,year,legacyYear))
     const key=`${storageBase}:year:${year}:excel`
-    setReview(readReview(localStorage.getItem(key)!==null?key:year===legacyYear?`${storageBase}:excel`:key))
+    setReview(readReview(reportStorageGet(key)!==null?key:year===legacyYear?`${storageBase}:excel`:key))
     setExcluded(new Set());resetFilters();setMessage('');setReportYear(year)
   }
-  useEffect(()=>{try{localStorage.setItem(reviewKey,JSON.stringify(review))}catch{setCacheError('엑셀 편집 내용을 저장하지 못했습니다. 화면을 닫기 전에 다운로드해 주세요.')}},[review,reviewKey])
-
-  useEffect(() => { try { localStorage.setItem(storageKey, JSON.stringify(edits)); setCacheError('') } catch { setCacheError('브라우저에 작성 내용을 저장하지 못했습니다. 화면을 닫기 전에 엑셀을 다운로드해 주세요.') } }, [edits, storageKey])
+  useEffect(()=>{let active=true;void reportStorageWrite([[reviewKey,JSON.stringify(review)],[storageKey,JSON.stringify(edits)]]).then(()=>{if(active)setCacheError('')},()=>{if(active)setCacheError('임시 저장하지 못했습니다. 화면을 유지하고 엑셀을 다운로드해 주세요.')});return()=>{active=false}},[review,reviewKey,edits,storageKey])
   const [excluded, setExcluded] = useState<Set<string>>(()=>new Set(initialDocument?.excluded??[]))
   const [query, setQuery] = useState('')
   const [activeTab,setActiveTab]=useState('')
@@ -279,8 +278,8 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
   const documentSaved=!!documentId&&savedFingerprint===reportDocumentFingerprint(documentValues())
   async function saveDocument(nextEdits=edits,nextReview=review,nextExcluded=excluded){
     setBusy(true);setError('')
-    try{const document=documentValues(nextEdits,nextReview,nextExcluded);await saveReportDocumentTemplate(document.id,template);setDocuments(saveReportDocument(document));setStorageBase(document.storageBase);setDocumentId(document.id);setSavedFingerprint(reportDocumentFingerprint(document));setMessage(`${reportYear}년 업무${fileKind==='plan'?'계획':'실적'}을 저장했습니다.`)}
-    catch{setError('작성본을 저장하지 못했습니다. 브라우저 저장 공간을 확인하고 엑셀을 다운로드해 주세요.')}
+    try{const document=documentValues(nextEdits,nextReview,nextExcluded);await saveReportDocumentTemplate(document.id,template);setDocuments(await saveReportDocument(document));setStorageBase(document.storageBase);setDocumentId(document.id);setSavedFingerprint(reportDocumentFingerprint(document));setMessage(`${reportYear}년 업무${fileKind==='plan'?'계획':'실적'}을 저장했습니다.`);return true}
+    catch{setError('작성본 저장에 실패했습니다. 현재 편집 내용은 유지됩니다. 화면을 닫기 전에 엑셀을 다운로드해 주세요.');return false}
     finally{setBusy(false)}
   }
   async function openDocument(document:ReportDocument,useCached=true){
@@ -289,7 +288,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
       const restored=document.templateName?await readReportDocumentTemplate(document.id):defaultTemplate.current
       if(document.templateName&&!restored)throw new Error('저장된 엑셀 양식을 찾지 못했습니다. 양식을 다시 선택해 주세요.')
       setImportAudit(document.importAudit)
-      setStorageBase(document.storageBase);setReportYear(document.year);setFileKind(document.kind);setPptTemplate(document.ppt);setSourceSnapshot(document.sourceRows);setEdits(useCached?cachedReportEdits(document):document.edits);setReview(useCached?cachedReportReview(document):document.review);setExcluded(new Set(document.excluded));setDocumentId(document.id);setSavedFingerprint(useCached?reportDocumentFingerprint(document):'');setTemplate(restored);resetFilters();if(useCached)markReportDocument(document.id);setMessage(`${document.year}년 업무${document.kind==='plan'?'계획':'실적'}을 불러왔습니다.`)
+      setStorageBase(document.storageBase);setReportYear(document.year);setFileKind(document.kind);setPptTemplate(document.ppt);setSourceSnapshot(document.sourceRows);setEdits(useCached?cachedReportEdits(document):document.edits);setReview(useCached?cachedReportReview(document):document.review);setExcluded(new Set(document.excluded));setDocumentId(document.id);setSavedFingerprint(useCached?reportDocumentFingerprint(document):'');setTemplate(restored);resetFilters();if(useCached)await markReportDocument(document.id);setMessage(`${document.year}년 업무${document.kind==='plan'?'계획':'실적'}을 불러왔습니다.`)
     }catch(e){setError(e instanceof Error?e.message:'작성본을 불러오지 못했습니다.')}
     finally{setBusy(false)}
   }
@@ -298,18 +297,18 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
     try{
       const plan=documentValues()
       await saveReportDocumentTemplate(plan.id,template)
-      setDocuments(saveReportDocument(plan))
+      setDocuments(await saveReportDocument(plan))
       const existing=readReportDocuments().find(d=>d.year===reportYear&&d.kind==='actual')
       if(existing){await openDocument(existing);return}
       const actual=actualDocumentFromPlan(plan)
       await saveReportDocumentTemplate(actual.id,template)
-      setDocuments(saveReportDocument(actual));await openDocument(actual)
+      setDocuments(await saveReportDocument(actual));await openDocument(actual)
       setMessage(`${reportYear}년 계획을 복사해 실적 작성본을 만들었습니다. 계획 원본은 유지됩니다.`)
     }catch{setError('실적 작성본을 만들지 못했습니다. 저장 공간을 확인해 주세요.')}finally{setBusy(false)}
   }
   async function changeFileKind(kind:ReportFileKind){
     if(kind===fileKind)return
-    if(listRows.length&&!documentSaved)await saveDocument()
+    if(listRows.length&&!documentSaved&&!await saveDocument())return
     const saved=readReportDocuments().find(d=>d.year===reportYear&&d.kind===kind)
     if(saved){await openDocument(saved);return}
     if(kind==='actual'&&listRows.length){await startActual();return}
@@ -350,7 +349,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
       if(update.before){const original=listRows.find(r=>r.key===update.key);if(original)next=editReportListRow(applyReportReview(baseExcel,next),next,original,update.after)}
       else next={...next,added:[...next.added,...reportExcelLines([update.after])]}
     }
-    setReview(next);await saveDocument(edits,next);setShowUpdates(false);setMessage(`${updateKeys.size}개 업무의 추진현황 변경 내용을 실적 작성본에 반영했습니다. 계획 원본은 유지됩니다.`)
+    setReview(next);if(!await saveDocument(edits,next))return;setShowUpdates(false);setMessage(`${updateKeys.size}개 업무의 추진현황 변경 내용을 실적 작성본에 반영했습니다. 계획 원본은 유지됩니다.`)
   }
   function openEdit(row: WorkReportRow) { if(!row.team){const mine=access?.users.find(user=>user.email.toLowerCase()===(getConnectedEmail()??'').toLowerCase())?.team;if(mine)row={...row,team:canonicalReportTeam(mine)}}row=reportRowDefaults(row,people,!!template?.fields?.includes('Z'),reportYear);if(!row.assigneesInitialized&&!row.assignees.trim()&&row.team){const members=reportTeamAssignees(row.team,people);row={...row,assigneesInitialized:true,assignees:members.map(p=>p.name).join(', '),peopleInfo:{...row.peopleInfo,...Object.fromEntries(members.map(p=>[p.name,p.info]))}}}if(!row.assigneeOrderManual)row={...row,assignees:splitReportPeople(row.assignees).sort((a,b)=>reportPersonRank({name:a,team:row.team,info:{...findReportPerson(people,a,row.team)?.info,...row.peopleInfo?.[a]}})-reportPersonRank({name:b,team:row.team,info:{...findReportPerson(people,b,row.team)?.info,...row.peopleInfo?.[b]}})||a.localeCompare(b,'ko')).join(', ')};setFormError(''); setEditingKey(row.key); setEditCopy({ ...row, peopleInfo: { ...Object.fromEntries(['김용진','김의석'].flatMap(name=>{const person=people.find(p=>normalizeReportName(p.name)===name);return person?[[name,person.info]]:[]})), ...Object.fromEntries(people.filter(p=>normalizeReportTeam(p.team)===normalizeReportTeam(row.team)&&splitReportPeople(row.assignees).includes(p.name)).map(p=>[p.name,p.info])), ...row.peopleInfo } }) }
   function saveEdit() {
@@ -378,7 +377,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
   return <section className="space-y-2">
     {importPreview&&<WorkReportImportDialog appendMode={listRows.length>0} replaceTarget={!listRows.length&&documentId?`${reportYear}년 ${fileKind==='plan'?'업무계획':'업무실적'}`:undefined} fixedYear={listRows.length?reportYear:undefined} reconciliation={importReconciliation??undefined} fixedKind="plan" preview={importPreview} outputTemplateName={importTemplate?.name??'기본 OW 양식'} fallbackYear={reportYear} documents={documents} onClose={()=>setImportPreview(null)} onApply={applyImport} onTemplateOnly={importTemplate?()=>{setTemplate(importTemplate);setTemplateOnlyApproved(true);setImportPreview(null);setMessage(`출력 양식만 변경했습니다. 업로드한 업무 데이터는 포함하지 않으며 현재 작성본 ${selectedCount}행을 출력합니다.`)}:undefined}/>}
     {deleteDocumentId&&<Modal title="작성본 삭제" size="md" onClose={()=>setDeleteDocumentId('')} footer={<><Button onClick={()=>setDeleteDocumentId('')}>취소</Button><Button onClick={()=>{setBusy(true);void trashReportDocument(deleteDocumentId).then(async next=>{setDocuments(next);if(documentId===deleteDocumentId){const other=next.find(d=>d.kind===fileKind);if(other)await openDocument(other);else{setStorageBase(`work-report-scratch:v1:${accountScope()}:${crypto.randomUUID()}`);setDocumentId('');setSavedFingerprint('');setSourceSnapshot([]);setPptTemplate(null);setEdits({});setReview(emptyReportReview())}}setDeleteDocumentId('');setMessage('작성본을 삭제했습니다. 삭제한 작성본에서 복구할 수 있습니다.')},e=>setError(e instanceof Error?e.message:'삭제하지 못했습니다.')).finally(()=>setBusy(false))}}>삭제</Button></>}><p className="text-sm">선택한 저장본을 삭제합니다. 삭제한 작성본에서 다시 복구할 수 있습니다. 원본 엑셀과 구글시트는 유지됩니다.</p></Modal>}
-    {trashedDocuments&&<Modal title="삭제한 작성본" size="md" onClose={()=>setTrashedDocuments(null)}><div className="space-y-2">{trashedDocuments.map(d=><div key={d.id} className="flex justify-between gap-2 text-sm"><span>{d.year}년 {d.kind==='plan'?'업무계획':'업무실적'} · {new Date(d.updatedAt).toLocaleString('ko-KR')}</span><Button onClick={()=>{setDocuments(saveReportDocument(d));setTrashedDocuments(old=>old?.filter(v=>v.id!==d.id)??[]);setMessage('작성본을 복구했습니다.')}}>복구</Button></div>)}{!trashedDocuments.length&&<p>삭제한 작성본이 없습니다.</p>}</div></Modal>}
+    {trashedDocuments&&<Modal title="삭제한 작성본" size="md" onClose={()=>setTrashedDocuments(null)}><div className="space-y-2">{trashedDocuments.map(d=><div key={d.id} className="flex justify-between gap-2 text-sm"><span>{d.year}년 {d.kind==='plan'?'업무계획':'업무실적'} · {new Date(d.updatedAt).toLocaleString('ko-KR')}</span><Button onClick={async()=>{setDocuments(await saveReportDocument(d));setTrashedDocuments(old=>old?.filter(v=>v.id!==d.id)??[]);setMessage('작성본을 복구했습니다.')}}>복구</Button></div>)}{!trashedDocuments.length&&<p>삭제한 작성본이 없습니다.</p>}</div></Modal>}
     {showRecovery&&<Modal title="임시 편집본 복구" size="md" busy={busy} onClose={()=>setShowRecovery(false)}><p className="mb-3 text-sm">기존 작성본을 보존하고 별도 복구본으로 불러옵니다. 복구 전 원본을 추가 보관하며, 같은 내용의 중복 임시 복사본만 정리합니다.</p><div className="space-y-2">{recoveryCandidates.map(c=><div key={c.key} className="flex items-center justify-between gap-3 rounded-control border border-separator p-3"><div className="text-sm"><b>{c.year}년 업무{c.kind==='actual'?'실적':'계획'}</b><p className="text-xs text-label-2">추가 {c.rows}행 · 수정 {c.changes}행 · 동일 보관본 {c.copies.length}개</p></div><Button disabled={busy} onClick={()=>{setBusy(true);void restoreReportDraft(c.key).then(async document=>{setDocuments(readReportDocuments());await openDocument(document);setShowRecovery(false);setMessage(`임시 편집본 ${c.rows}행을 별도 복구본으로 불러왔습니다. 확인 후 저장해 주세요.`)},e=>setError(e instanceof Error?e.message:'복구하지 못했습니다. 원본 백업은 유지됩니다.')).finally(()=>setBusy(false))}}>복구해서 열기</Button></div>)}{!recoveryCandidates.length&&<p className="text-sm">추가 행이 있는 임시 편집본이 없습니다.</p>}</div></Modal>}
     {showImportIssues&&<WorkReportCorrections issues={liveIssues} year={reportYear} canUndoBatch={scheduleUndo.length>0} onUndoBatch={undoScheduleBatch} onUnscheduled={scope=>applyScheduleBatch(liveIssues.filter(i=>i.kind==='date'&&(scope==='all'||(scope==='plan'?i.col<31:i.col>=31))).map(i=>({lineId:i.lineId,col:i.col,value:'일정 미정'})))} onYearBatch={(from,scope)=>{const changes=liveIssues.filter(i=>i.kind==='date'&&i.suggestion&&Number(i.value.slice(0,4))===from&&(scope==='all'||(scope==='plan'?i.col<31:i.col>=31)));applyScheduleBatch(changes.map(i=>({lineId:i.lineId,col:i.col,value:i.suggestion!})));setMessage(`${from}년 일정을 ${reportYear}년으로 ${changes.length}건 수정했습니다. 확인 후 저장해 주세요.`)}} audit={importAudit} onClose={()=>setShowImportIssues(false)} onCell={editExcelCell} onKeep={i=>setReview(old=>({...old,keptIssues:{...old.keptIssues,[i.key]:i.signature}}))} onKeepAllHours={keepHours} onCalculateAll={calculateHours} onRemove={id=>removeLines([id])}/> }
     <h1 className="sr-only">업무 계획 실적</h1>

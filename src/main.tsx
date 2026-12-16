@@ -1,6 +1,7 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
+import { initializeReportStorage } from './utils/reportStorage'
 import AppErrorBoundary from './components/AppErrorBoundary'
 import './theme.css'
 import './index.css'
@@ -18,6 +19,8 @@ if ('serviceWorker' in navigator) {
   })
 }
 
+async function start(){
+try{await initializeReportStorage()}catch{/* Existing local originals remain readable; saving reports will show the storage error. */}
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <AppErrorBoundary>
@@ -25,3 +28,6 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
     </AppErrorBoundary>
   </React.StrictMode>,
 )
+
+}
+void start()

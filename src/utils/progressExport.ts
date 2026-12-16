@@ -119,20 +119,22 @@ export function buildProgressWorkbook(data0: ProgressData, drafts: Drafts, l1s: 
 
   // ---- 머리글 두 줄 ----
   const groupOf = new Map((hs?.groups ?? []).flatMap((g) => g.fieldIds.map((id) => [id, g] as const)))
-  const head = (r: number, c: number, text: string, hex: string | null | undefined, dark = false) => {
+  const head = (r: number, c: number, text: string, hex: string | null | undefined) => {
     const cell = ws.getCell(r, c)
     cell.value = text
-    cell.font = font({ bold: true, color: { argb: 'FF000000' } })
+    const bg=hex??HEAD_FILL
+    const luminance=/^[0-9a-f]{6}$/i.test(bg)?[0,2,4].reduce((sum,at,index)=>sum+parseInt(bg.slice(at,at+2),16)*[0.299,0.587,0.114][index],0):255
+    cell.font = font({ bold: true, color: { argb: luminance<140?'FFFFFFFF':'FF000000' } })
     cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }
-    cell.fill = fill(dark ? HEAD_FILL : (hex ?? HEAD_FILL))
+    cell.fill = fill(bg)
     cell.border = BORDER
   }
   const levelLabel: Record<Level, string> = { h: 'H', l1: 'L1', l2: 'L2' }
   all.forEach((c, i) => {
     const x = at(i)
     if (c.kind === 'level' || c.kind === 'name') {
-      head(1, x, c.kind === 'name' ? 'L3' : levelLabel[c.level], null, true)
-      head(2, x, '', null, true)
+      head(1, x, c.kind === 'name' ? 'L3' : levelLabel[c.level], c.kind==='name'?hs?.l3:c.level==='h'?(hs?.h??hs?.l2):hs?.l2)
+      head(2, x, '', c.kind==='name'?hs?.l3:c.level==='h'?(hs?.h??hs?.l2):hs?.l2)
       ws.mergeCells(1, x, 2, x)
     } else if (c.kind === 'week') {
       const w = data.weekCols.find((y) => y.key === c.key)!
