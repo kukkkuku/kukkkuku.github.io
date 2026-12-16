@@ -22,6 +22,12 @@ interface Grid {
 }
 
 export const rateText = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : '-')
+// 2026년 진척률: 착수 소계는 건수 비율, 완료 진척률 소계는 업무구분별 비율의 평균.
+export function rateFraction(t: RateTable, r: RateRow, a: Metric, b: Metric, valueOf: ValueOf): number {
+  const ratio=(row:RateRow)=>{const denominator=valueOf(t,row,b);return denominator?valueOf(t,row,a)/denominator:0}
+  if(r.sum && b==='endPlan'){const rows=t.rows.filter(row=>!row.sum);return rows.length?rows.reduce((n,row)=>n+ratio(row),0)/rows.length:0}
+  return ratio(r)
+}
 const COLOR = { head: 'C9DAF8', actual: 'EAD6D4', sum: 'D9D9D9', rate: '1155CC', ink: '14161A', line: '9AA0A6', sub: '5F6368' }
 const WIDTHS = [110, 230, 64, 64, 64, 64, 72, 64, 64, 64, 80] // 픽셀(구글시트) -- 엑셀은 /7
 
@@ -39,7 +45,7 @@ export function tableGrid(t: RateTable, valueOf: ValueOf): Grid {
     r1[0] = H(t.firstHead)
     merges.push([0, 0, 2, 2])
   }
-  r1[2] = H('과제\n계획')
+  r1[2] = H(t.groupHead ? '업무\n계획' : '과제\n계획')
   merges.push([0, 2, 2, 1])
   r1[3] = H('착수')
   merges.push([0, 3, 1, 3])
@@ -72,7 +78,7 @@ export function tableGrid(t: RateTable, valueOf: ValueOf): Grid {
       line.push({ v: r.label, k: 'label', left: true })
     }
     const n = (m: Metric): GridCell => ({ v: valueOf(t, r, m), k: m === 'startDone' || m === 'endDone' ? 'actual' : 'num', sum })
-    const p = (a: Metric, b: Metric): GridCell => ({ v: rateText(valueOf(t, r, a), valueOf(t, r, b)), k: 'rate', sum })
+    const p = (a: Metric, b: Metric): GridCell => ({ v: b==='endPlan' && r.sum ? rateText(rateFraction(t,r,a,b,valueOf),1) : rateText(valueOf(t,r,a),valueOf(t,r,b)), k: 'rate', sum })
     line.push(n('plan'), n('startPlan'), n('startDone'), p('startDone', 'startPlan'), n('doing'), n('endPlan'), n('endDone'), p('endDone', 'endPlan'))
     if (t.general) line.push(n('general'))
     rows.push(line)

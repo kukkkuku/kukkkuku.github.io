@@ -1,3 +1,6 @@
+import { reportOfficeForTeam } from '../../utils/reportAssignments'
+import { canonicalReportTeam } from '../../utils/reportTeams'
+import { splitReportPeople } from '../../utils/workReport'
 import { reportFocusResolver } from '../../utils/reportFocusCriteria'
 import { readReportDocuments } from '../../utils/workReportDocuments'
 import { pptCriteriaRows } from '../../utils/pptReportTemplate'
@@ -27,7 +30,7 @@ import FileMenu from '../ui/PopMenu'
 import ConfirmDialog from '../ConfirmDialog'
 import { isProtectedSheet } from '../../utils/progressBoard'
 import { hasLoginSheetsToken, isSheetsApiConfigured, sheetUrl } from '../../utils/sheetSources'
-import { downloadRateExcel, saveRateToSheet } from './rateExport'
+import { downloadRateExcel, saveRateToSheet, rateFraction } from './rateExport'
 
 export type Metric = 'plan' | 'startPlan' | 'startDone' | 'doing' | 'endPlan' | 'endDone' | 'general'
 const METRIC_LABEL: Record<Metric, string> = {
@@ -66,7 +69,7 @@ export interface RateTable {
 const rate = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : '-')
 
 // ---- 이 브라우저에 기억하는 고친 숫자
-const overKey = (tab: string) => `progress-rate:overrides:${accountScope()}:${tab}`
+const overKey = (tab: string) => `progress-rate:office-team-v2:overrides:${accountScope()}:${tab}`
 function loadOver(tab: string): Record<string, number> {
   try {
     const v = JSON.parse(localStorage.getItem(overKey(tab)) ?? '{}')
@@ -74,6 +77,89 @@ function loadOver(tab: string): Record<string, number> {
   } catch {
     return {}
   }
+}
+
+export function buildRateTables(data: ProgressData, drafts: Drafts, l1s: string[], asOfIdx: number): RateTable[] {
+  const weekCols=data.weekCols
+  const idx=new Map(weekCols.map((w,i)=>[w.key,i]))
+    const rows = exportRows(data, drafts, l1s).filter((r) => r.l3.trim())
+    const documents=readReportDocuments()
+    const reference=(documents.find(document=>document.year===data.year&&document.kind==='plan'&&document.ppt)??documents.find(document=>document.year===data.year&&document.ppt))?.ppt
+    const focusFor=reportFocusResolver(reference?pptCriteriaRows(reference):[])
+    const at = (k: string | null) => (k ? (idx.get(k) ?? Infinity) : Infinity)
+    const countRow = (row: ProgressRow): Tasks => {
+      const cells = effectiveCells(row, row.isNew ? undefined : drafts.edits[row.key])
+      const pr = planRange(cells, weekCols)
+      const c = emptyTasks()
+      // 계획(회색)이 없는 과제는 실적(분홍) 시점을 계획으로 본다(계획 없이 바로 진행한 일도 계획 대비로 셈)
+      const hasPlan = pr.planStart !== null || pr.planEnd !== null
+      const planStart = hasPlan ? pr.planStart : pr.started
+      const planEnd = hasPlan ? pr.planEnd : pr.done
+      if (hasPlan || pr.started !== null) c.plan.push(row)
+      if (at(planStart) <= asOfIdx) c.startPlan.push(row)
+      const started = at(pr.started) <= asOfIdx
+      const done = at(pr.done) <= asOfIdx
+      if (started) c.startDone.push(row)
+      if (started && !done) c.doing.push(row)
+      if (at(planEnd) <= asOfIdx) c.endPlan.push(row)
+      if (done) c.endDone.push(row)
+      return c
+    }
+    const silOf = (r: ProgressRow) => (r.h ?? '').replace(/\s+/g, ' ').trim() || r.l1
+    const isGeneral = (r: ProgressRow) => ['일반','일상'].includes(effectiveField(r, r.isNew ? undefined : drafts.edits[r.key], 'category').trim())
+    // 실 → 구분(L2) 줄(시트 순서 그대로)
+    const groups: { sil: string; l1: string; l2: string; tag: string | null; rows: ProgressRow[]; t: Tasks }[] = []
+    for (const r of rows) {
+      const sil = silOf(r)
+      const focus=focusFor(r.l1,r.l2)
+      const tag=focus===true?'중점':focus===false?null:r.l2Tag
+      const last = groups.find((g) => g.sil === sil && g.l1 === r.l1 && g.l2 === r.l2 && g.tag === tag)
+      let c = countRow(r)
+      if (isGeneral(r)) {
+        const completed = c.endDone
+        // 중점 구분의 일반 업무는 과제 계획·완료 건수에 섞지 않는다.
+        if ((tag ?? '').includes('중점')) c = emptyTasks()
+        c.general = completed
+      }
+      if (last && last.sil === sil && last.l1 === r.l1 && last.l2 === r.l2 && last.tag === tag) {
+        last.rows.push(r)
+        last.t = mergeTasks(last.t, c)
+      } else groups.push({ sil, l1: r.l1, l2: r.l2, tag, rows: [r], t: c })
+    }
+    const isFocus = (g: { tag: string | null }) => (g.tag ?? '').includes('중점')
+    const total = (list: RateRow[], id: string, label: string): RateRow => ({
+      id,
+      label,
+      sum: true,
+      tasks: list.reduce((a, r) => mergeTasks(a, r.tasks), emptyTasks()),
+    })
+
+    // 합산: 해당 구분 안의 과제와 일반업무만 집계한다. 담당팀으로 다른 구분을 연결하지 않는다.
+    const focus = groups.filter(isFocus)
+    const sumRows: RateRow[] = focus.map((g, i) => ({
+      id: `f:${g.l1}␟${g.l2}`, label: `${i + 1}. ${g.l2}`, tasks: g.t,
+    }))
+    const out: RateTable[] = [{ key: 'sum', title: '합산', firstHead:'중점과제 구분', rows: [...sumRows, total(sumRows, 'total', '계')], general: true }]
+    // 실 → 담당팀 → 업무구분. 협업 과제는 해당 팀마다 한 번씩 보되 전체 중점 합산은 원래 과제 기준을 유지한다.
+    const offices = new Map<string, Map<string, RateRow>>()
+    for (const g of groups) for (const row of g.rows) {
+      const teams = [...new Set(splitReportPeople(effectiveField(row, row.isNew ? undefined : drafts.edits[row.key], 'team')).map(canonicalReportTeam).filter(Boolean))]
+      for (const team of teams.length ? teams : ['담당팀 미지정']) {
+        const office = reportOfficeForTeam(team) || (/(AI|ESG)\s*과제/.test(row.h ?? '') ? '디자인연구소' : '실 미지정')
+        const list = offices.get(office) ?? new Map<string, RateRow>()
+        const id = `${team}␟${g.l2.replace(/\s/g,'')}␟${g.tag ?? ''}`
+        const prior = list.get(id)
+        const tasks = countRow(row)
+        if (isGeneral(row)) tasks.general = tasks.endDone
+        list.set(id, { id, group: team, label: g.tag ? `${g.l2} [${g.tag}]` : g.l2, tasks: prior ? mergeTasks(prior.tasks, tasks) : tasks })
+        offices.set(office, list)
+      }
+    }
+    for (const [office, entries] of offices) {
+      const list = [...entries.values()].sort((a,b) => (a.group ?? '').localeCompare(b.group ?? '', 'ko'))
+      out.push({ key: `office-team-v2:${office}`, title: `${office} 업무진척률`, firstHead: '업무구분', groupHead: '담당팀', rows: [...list, total(list, 'total', '소계')] })
+    }
+    return out
 }
 
 export default function ProgressRate({ data, drafts, l1s, asOfDefault }: { data: ProgressData; drafts: Drafts; l1s: string[]; asOfDefault: string | null }) {
@@ -109,76 +195,7 @@ export default function ProgressRate({ data, drafts, l1s, asOfDefault }: { data:
   const idx = useMemo(() => new Map(weekCols.map((w, i) => [w.key, i])), [weekCols])
   const asOfIdx = idx.get(asOf) ?? weekCols.length - 1
 
-  const tables: RateTable[] = useMemo(() => {
-    const rows = exportRows(data, drafts, l1s).filter((r) => r.l3.trim())
-    const documents=readReportDocuments()
-    const reference=(documents.find(document=>document.year===data.year&&document.kind==='plan'&&document.ppt)??documents.find(document=>document.year===data.year&&document.ppt))?.ppt
-    const focusFor=reportFocusResolver(reference?pptCriteriaRows(reference):[])
-    const at = (k: string | null) => (k ? (idx.get(k) ?? Infinity) : Infinity)
-    const countRow = (row: ProgressRow): Tasks => {
-      const cells = effectiveCells(row, row.isNew ? undefined : drafts.edits[row.key])
-      const pr = planRange(cells, weekCols)
-      const c = emptyTasks()
-      // 계획(회색)이 없는 과제는 실적(분홍) 시점을 계획으로 본다(계획 없이 바로 진행한 일도 계획 대비로 셈)
-      const hasPlan = pr.planStart !== null || pr.planEnd !== null
-      const planStart = hasPlan ? pr.planStart : pr.started
-      const planEnd = hasPlan ? pr.planEnd : pr.done
-      if (hasPlan || pr.started !== null) c.plan.push(row)
-      if (at(planStart) <= asOfIdx) c.startPlan.push(row)
-      const started = at(pr.started) <= asOfIdx
-      const done = at(pr.done) <= asOfIdx
-      if (started) c.startDone.push(row)
-      if (started && !done) c.doing.push(row)
-      if (at(planEnd) <= asOfIdx) c.endPlan.push(row)
-      if (done) c.endDone.push(row)
-      return c
-    }
-    const silOf = (r: ProgressRow) => (r.h ?? '').replace(/\s+/g, ' ').trim() || r.l1
-    const isGeneral = (r: ProgressRow) => ['일반','일상'].includes(effectiveField(r, r.isNew ? undefined : drafts.edits[r.key], 'category').trim())
-    // 실 → 구분(L2) 줄(시트 순서 그대로)
-    const sils: string[] = []
-    const groups: { sil: string; l1: string; l2: string; tag: string | null; rows: ProgressRow[]; t: Tasks }[] = []
-    for (const r of rows) {
-      const sil = silOf(r)
-      const focus=focusFor(r.l1,r.l2)
-      const tag=focus===true?'중점':focus===false?null:r.l2Tag
-      if (!sils.includes(sil)) sils.push(sil)
-      const last = groups.find((g) => g.sil === sil && g.l1 === r.l1 && g.l2 === r.l2 && g.tag === tag)
-      let c = countRow(r)
-      if (isGeneral(r)) {
-        const completed = c.endDone
-        // 중점 구분의 일반 업무는 과제 계획·완료 건수에 섞지 않는다.
-        if ((tag ?? '').includes('중점')) c = emptyTasks()
-        c.general = completed
-      }
-      if (last && last.sil === sil && last.l1 === r.l1 && last.l2 === r.l2 && last.tag === tag) {
-        last.rows.push(r)
-        last.t = mergeTasks(last.t, c)
-      } else groups.push({ sil, l1: r.l1, l2: r.l2, tag, rows: [r], t: c })
-    }
-    const isFocus = (g: { tag: string | null }) => (g.tag ?? '').includes('중점')
-    const total = (list: RateRow[], id: string, label: string): RateRow => ({
-      id,
-      label,
-      sum: true,
-      tasks: list.reduce((a, r) => mergeTasks(a, r.tasks), emptyTasks()),
-    })
-
-    // 합산: 해당 구분 안의 과제와 일반업무만 집계한다. 담당팀으로 다른 구분을 연결하지 않는다.
-    const focus = groups.filter(isFocus)
-    const sumRows: RateRow[] = focus.map((g, i) => ({
-      id: `f:${g.l1}␟${g.l2}`, label: `${i + 1}. ${g.l2}`, tasks: g.t,
-    }))
-    const out: RateTable[] = [{ key: 'sum', title: '합산', firstHead:'중점과제 구분', rows: [...sumRows, total(sumRows, 'total', '계')], general: true }]
-    for (const sil of sils) {
-      const list: RateRow[] = groups
-        .filter((g) => g.sil === sil)
-        .map((g) => ({ id: `${g.l1}␟${g.l2}␟${g.tag ?? ''}`, label: g.tag ? `${g.l2} [${g.tag}]` : g.l2, group: g.l1, tasks: g.t }))
-      out.push({ key: `sil:${sil}`, title: sil, firstHead: '구분(L2)', groupHead: '업무구분', rows: [...list, total(list, 'total', '소계')] })
-    }
-    return out
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, drafts, l1s, asOfIdx])
+  const tables = useMemo(() => buildRateTables(data, drafts, l1s, asOfIdx), [data, drafts, l1s, asOfIdx])
 
   // 칸 값: 고친 값 > (소계면 아래 줄 합) > 자동
   const keyOf = (t: RateTable, r: RateRow, m: Metric) => `${t.key}|${r.id}|${m}`
@@ -514,7 +531,7 @@ function RateTableView({
             {t.firstHead}
           </th>
           <th rowSpan={2} className={th}>
-            과제
+            {t.groupHead ? '업무' : '과제'}
             <br />
             계획
           </th>
@@ -565,7 +582,7 @@ function RateTableView({
               {cell(t, r, 'doing')}
               {cell(t, r, 'endPlan')}
               {cell(t, r, 'endDone')}
-              {rateCell(valueOf(t, r, 'endDone'), valueOf(t, r, 'endPlan'), 'r2')}
+              {rateCell(rateFraction(t, r, 'endDone', 'endPlan', valueOf), r.sum || valueOf(t,r,'endPlan') ? 1 : 0, 'r2')}
               {t.general && cell(t, r, 'general')}
             </tr>
           )
@@ -684,7 +701,7 @@ async function exportRatePpt(title: string, asOf: string, tables: RateTable[], v
     const row1: Cell[] = [
       ...(t.groupHead ? [hc(t.groupHead, { rowspan: 2 })] : []),
       hc(t.firstHead, { rowspan: 2 }),
-      hc('과제\n계획', { rowspan: 2 }),
+      hc(t.groupHead ? '업무\n계획' : '과제\n계획', { rowspan: 2 }),
       hc('착수', { colspan: 3 }),
       hc('현재\n진행중', { rowspan: 2 }),
       hc('완료', { colspan: 3 }),
@@ -728,7 +745,7 @@ async function exportRatePpt(title: string, asOf: string, tables: RateTable[], v
         n('doing'),
         n('endPlan'),
         n('endDone'),
-        pc(valueOf(t, r, 'endDone'), valueOf(t, r, 'endPlan')),
+        pc(rateFraction(t, r, 'endDone', 'endPlan', valueOf), r.sum || valueOf(t,r,'endPlan') ? 1 : 0),
       )
       if (t.general) line.push(n('general'))
       body.push(line)
