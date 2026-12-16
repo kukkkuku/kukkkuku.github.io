@@ -97,9 +97,8 @@ export async function saveRateToSheet(spreadsheetId: string, tabTitle: string, a
     userEnteredValue: { stringValue: v },
     userEnteredFormat: { textFormat: { bold, fontSize: size, foregroundColor: rgb(color) } },
   })
-  const stamp = new Date().toLocaleString('ko-KR', { dateStyle: 'medium', timeStyle: 'short' })
   rowData.push({ values: [text(`${tabTitle} · ${asOf} 기준`, 14, true)] })
-  rowData.push({ values: [text(`페이스 앱에서 저장 · ${stamp} · 추진현황 일정 칸에서 자동으로 센 값(앱에서 고친 숫자 포함)`, 9, false, COLOR.sub)] })
+  rowData.push({})
   rowData.push({})
   let cols = 0
   for (const t of tables) {

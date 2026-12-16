@@ -226,6 +226,12 @@ export function buildProgressWorkbook(data0: ProgressData, drafts: Drafts, l1s: 
               ...(fm.c ? { color: { argb: `FF${fm.c}` } } : {}),
             }
           }
+          if (c.level === 'l2' && row.l2Tag === '중점') {
+            cell.value = { richText: [
+              { text: row.l2 + '\n', font: { ...cell.font, color: { argb: 'FF0000FF' }, bold: true } },
+              { text: '[중점]', font: { ...cell.font, color: { argb: 'FFFF0000' }, bold: true } },
+            ] }
+          }
           cell.alignment =
             c.level === 'h' ? { vertical: 'middle', horizontal: 'center', wrapText: true } : { vertical: 'top', horizontal: 'left', wrapText: true }
           const lvNote = effectiveNote(row, e, `lvl:${c.level}`)

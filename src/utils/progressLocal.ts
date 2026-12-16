@@ -112,7 +112,9 @@ function worksheetToRaw(ws: ExcelJS.Worksheet, title: string): RawSheet {
     nums[r - 1] = []
     for (let c = 1; c <= nCols; c++) {
       const cell = ws.getCell(r, c)
-      const v = cell.isMerged && cell.master !== cell ? null : cell.value
+      const rawValue = cell.isMerged && cell.master !== cell ? null : cell.value
+      const rich = rawValue && typeof rawValue === 'object' && 'richText' in rawValue ? rawValue.richText : null
+      const v = rich ? rich.map(run => run.text).join('') : rawValue
       nums[r - 1][c - 1] = typeof v === 'number' ? { v, z: cell.numFmt ?? 'General' } : v instanceof Date ? { v: excelSerial(v), z: cell.numFmt ?? 'm/d' } : null
       if (v instanceof Date) {
         const serial = excelSerial(v)
@@ -206,7 +208,9 @@ export function worksheetRequests(ws: ExcelJS.Worksheet, sheetId: number): objec
     const values: object[] = []
     for (let c = 1; c <= nCols; c++) {
       const cell = ws.getCell(r, c)
-      const v = cell.isMerged && cell.master !== cell ? null : cell.value
+      const rawValue = cell.isMerged && cell.master !== cell ? null : cell.value
+      const rich = rawValue && typeof rawValue === 'object' && 'richText' in rawValue ? rawValue.richText : null
+      const v = rich ? rich.map(run => run.text).join('') : rawValue
       const font = cell.font ?? {}
       const fill = cell.fill as { fgColor?: { argb?: string } } | undefined
       const al = cell.alignment ?? {}
@@ -233,6 +237,10 @@ export function worksheetRequests(ws: ExcelJS.Worksheet, sheetId: number): objec
             : v !== null && v !== undefined && String(v) !== ''
               ? { userEnteredValue: { stringValue: String(v) } }
               : {}),
+        ...(rich ? { textFormatRuns: rich.map((run, index) => ({
+          startIndex: rich.slice(0, index).reduce((n, part) => n + part.text.length, 0),
+          format: { bold: run.font?.bold ?? true, ...(rgb(run.font?.color?.argb) ? { foregroundColor: rgb(run.font?.color?.argb) } : {}) },
+        })) } : {}),
         userEnteredFormat: {
           ...(bg ? { backgroundColor: bg } : {}),
           ...(Object.keys(text).length ? { textFormat: text } : {}),
@@ -265,7 +273,7 @@ export function worksheetRequests(ws: ExcelJS.Worksheet, sheetId: number): objec
     while(cells.length&&!Object.keys(cells[cells.length-1]).length)cells.pop()
   })
   const requests: object[] = [
-    {updateCells:{range:{sheetId,startRowIndex:0,endRowIndex:ws.rowCount,startColumnIndex:0,endColumnIndex:nCols},rows:rowData,fields:'userEnteredValue,note'}},
+    {updateCells:{range:{sheetId,startRowIndex:0,endRowIndex:ws.rowCount,startColumnIndex:0,endColumnIndex:nCols},rows:rowData,fields:'userEnteredValue,note,textFormatRuns'}},
     ...formats.map(f=>({repeatCell:{range:{sheetId,startRowIndex:f.r1,endRowIndex:f.r2,startColumnIndex:f.c1,endColumnIndex:f.c2},cell:{userEnteredFormat:f.format},fields:'userEnteredFormat'}})),
   ]
   for (const ref of (ws.model as { merges?: string[] }).merges ?? []) {

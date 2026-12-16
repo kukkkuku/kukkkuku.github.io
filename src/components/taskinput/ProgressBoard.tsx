@@ -364,10 +364,10 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
   const [tabMenu, setTabMenu] = useState<{ name: string; x: number; y: number } | null>(null)
   const shownL1s = l1s.filter((x) => !hiddenL1.includes(x))
   const hiddenL1Count = l1s.length - shownL1s.length
-  const l1 = activeL1 && shownL1s.includes(activeL1) ? activeL1 : (shownL1s[0] ?? l1s[0] ?? null)
+  const l1 = activeL1 && shownL1s.includes(activeL1) ? activeL1 : null
   // 브라우저 탭처럼 줄어드는 L1 탭 줄(좁으면 개수를 숨기고 여백을 줄임)
   const tabStripRef = useRef<HTMLDivElement>(null)
-  const tabsCompact = useTabFit(tabStripRef, shownL1s.length + 1)
+  const tabsCompact = useTabFit(tabStripRef, shownL1s.length + 2)
   // 고른 탭이 가려져 있으면 보이게 옮긴다(새 탭을 만든 직후 등)
   useEffect(() => {
     if (!l1) return
@@ -1558,8 +1558,8 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
   const allRowsOf = () =>
     data
       ? orderWithNewRows(
-          data.rows.filter((r) => r.l1 === l1),
-          drafts.newRows.filter((n) => n.l1 === l1),
+          data.rows.filter((r) => !l1 || r.l1 === l1),
+          drafts.newRows.filter((n) => !l1 || n.l1 === l1),
           drafts.moves,
         )
       : []
@@ -1610,10 +1610,10 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
   }
   // 새 탭(L1): 지금 탭의 맨 아래 뒤에 새 L1 · 첫 구분(L2) · 빈 과제 한 줄
   function addTab(name: string, l2name: string) {
-    if (!data || !l1) return
+    if (!data) return
     const cur = orderWithNewRows(
-      data.rows.filter((r) => r.l1 === l1),
-      drafts.newRows.filter((n) => n.l1 === l1),
+      data.rows.filter((r) => !l1 || r.l1 === l1),
+      drafts.newRows.filter((n) => !l1 || n.l1 === l1),
       drafts.moves,
     )
     const last = cur[cur.length - 1]
@@ -1829,7 +1829,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
     }
   }
 
-  const tabRows = useMemo(() => (data?.rows ?? []).filter((r) => r.l1 === l1), [data, l1])
+  const tabRows = useMemo(() => (data?.rows ?? []).filter((r) => !l1 || r.l1 === l1), [data, l1])
   const people = useMemo(
     () => Array.from(new Set((data?.rows ?? []).flatMap((r) => splitPeople(r.values.assignees ?? '')))).sort((a, b) => a.localeCompare(b, 'ko')),
     [data],
@@ -1914,7 +1914,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
   function sheetRowUrl(key: string | null): string {
     if (!data?.spreadsheetId || data.local || data.sheetGid == null) return sheetOpenUrl
     const hit = key ? data.rows.find((r) => r.key === key) : null
-    const inGroup = data.rows.filter((r) => r.l1 === l1).map((r) => r.row)
+    const inGroup = data.rows.filter((r) => !l1 || r.l1 === l1).map((r) => r.row)
     const n = hit ? hit.row : inGroup.length ? Math.min(...inGroup) : null
     return n == null ? sheetOpenUrl : withGoogleAccount(`${sheetUrl(data.spreadsheetId, data.sheetGid)}&range=A${n + 1}`)
   }
@@ -2187,7 +2187,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
     applyL2Renames(
       orderWithNewRows(
         tabRows,
-        drafts.newRows.filter((n) => n.l1 === l1),
+        drafts.newRows.filter((n) => !l1 || n.l1 === l1),
         drafts.moves,
       ),
       drafts,
@@ -2407,6 +2407,11 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
       <div className="flex min-w-0 flex-1 items-center gap-1 self-stretch">
         {/* 브라우저 탭처럼: 폭이 모자라면 탭이 함께 줄고 이름은 말줄임(가려지거나 옆으로 밀리지 않게) */}
         <div ref={tabStripRef} className="flex min-w-0 flex-1 items-center gap-0.5 self-stretch overflow-hidden pr-2">
+          <button type="button" onClick={() => setActiveL1(null)} aria-pressed={!l1}
+            className={`flex h-[26px] flex-none items-center gap-1.5 rounded-[10px] px-[11px] text-[length:calc(13px*var(--ui-fs,1))] ${!l1 ? 'l1-tab-on font-semibold text-label' : 'font-medium text-label-2 hover:bg-black/[0.06] hover:text-label'}`}>
+            전체
+            {!tabsCompact && <span className="text-[11px] font-normal text-label-3">{data.rows.filter((r) => !deletedSet.has(r.key)).length + drafts.newRows.length}</span>}
+          </button>
           {shownL1s.map((name, ti) => {
             const dirty = dirtyL1.has(name)
             const rowsOf = data.rows.filter((r) => r.l1 === name)

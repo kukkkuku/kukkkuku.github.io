@@ -506,7 +506,10 @@ function fromHex(hex: string | null) {
 function cellRequest(sheetGid: number, c: SheetCellWrite) {
   const setValue = c.num !== undefined || c.value !== undefined
   const value = c.num !== undefined ? { numberValue: c.num } : c.value ? { stringValue: c.value } : null
+  const focusAt = c.value?.match(/\[중점\]\s*$/)?.index
+  const focusRuns = focusAt !== undefined ? [{ startIndex: 0, format: { bold: true, foregroundColor: fromHex('0000FF') } }, { startIndex: focusAt, format: { bold: true, foregroundColor: fromHex('FF0000') } }] : undefined
   const fields = [
+    focusRuns && 'textFormatRuns',
     setValue && 'userEnteredValue',
     c.fill !== undefined && 'userEnteredFormat.backgroundColor',
     c.fmt !== undefined &&
@@ -538,6 +541,7 @@ function cellRequest(sheetGid: number, c: SheetCellWrite) {
           values: [
             {
               ...(value ? { userEnteredValue: value } : {}),
+              ...(focusRuns ? { textFormatRuns: focusRuns } : {}),
               ...(Object.keys(format).length ? { userEnteredFormat: format } : {}),
               ...(c.note ? { note: c.note } : {}),
             },
