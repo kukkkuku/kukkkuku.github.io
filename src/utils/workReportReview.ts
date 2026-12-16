@@ -81,8 +81,10 @@ const columnName=(index:number)=>{let name='';for(let n=index+1;n;n=Math.floor((
 export function reportReviewToTasks(lines:ReportExcelLine[],source:WorkReportRow[],common:ReportReviewEdits['common']={},includeBlank=false,preserveSchedules=false):ReportListRow[]{
   const result=new Map<string,ReportListRow>()
   for(const line of lines){
-    if(line.supervisor)continue
     const v=line.values
+    // Keep original Excel rows, but office heads/directors are not task assignees.
+    const title=String(v[16]??'').replace(/\s/g,'')
+    if(line.supervisor||isReportDirector(String(v[14]??''),{Q:title})||isProductOfficeHead(String(v[14]??''))||/실장|연구소장/.test(title))continue
     if(!includeBlank&&!String(v[5]??'').trim())continue
     const dates=dateCols.map(c=>reportCellText(v[c],c))
     const key=line.imported?JSON.stringify([reportTaskIdentity(String(v[5]??'')),canonicalReportTeam(String(v[13]??'')),...(preserveSchedules?[dates]:[])]):JSON.stringify([line.sourceKey,...v.slice(1,14),dates])
