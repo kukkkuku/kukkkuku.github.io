@@ -247,14 +247,25 @@ export function worksheetRequests(ws: ExcelJS.Worksheet, sheetId: number): objec
     }
     rowData.push({ values })
   }
+  // Send identical cell formats once per rectangle instead of repeating the
+  // complete font/border object in every cell (large sheets exceed the gateway).
+  const formats:{format:object;r1:number;r2:number;c1:number;c2:number}[]=[]
+  let previous=new Map<string,typeof formats[number]>()
+  rowData.forEach((data,r)=>{
+    const cells=(data as {values:Record<string,unknown>[]}).values
+    const next=new Map<string,typeof formats[number]>()
+    for(let c=0;c<cells.length;){
+      const format=(cells[c].userEnteredFormat??{}) as object,signature=JSON.stringify(format),start=c
+      while(c<cells.length&&JSON.stringify(cells[c].userEnteredFormat??{})===signature){delete cells[c].userEnteredFormat;c++}
+      const key=`${start}:${c}:${signature}`,prior=previous.get(key)
+      if(prior){prior.r2=r+1;next.set(key,prior)}else{const rect={format,r1:r,r2:r+1,c1:start,c2:c};formats.push(rect);next.set(key,rect)}
+    }
+    previous=next
+    while(cells.length&&!Object.keys(cells[cells.length-1]).length)cells.pop()
+  })
   const requests: object[] = [
-    {
-      updateCells: {
-        range: { sheetId, startRowIndex: 0, endRowIndex: ws.rowCount, startColumnIndex: 0, endColumnIndex: nCols },
-        rows: rowData,
-        fields: 'userEnteredValue,userEnteredFormat,note',
-      },
-    },
+    {updateCells:{range:{sheetId,startRowIndex:0,endRowIndex:ws.rowCount,startColumnIndex:0,endColumnIndex:nCols},rows:rowData,fields:'userEnteredValue,note'}},
+    ...formats.map(f=>({repeatCell:{range:{sheetId,startRowIndex:f.r1,endRowIndex:f.r2,startColumnIndex:f.c1,endColumnIndex:f.c2},cell:{userEnteredFormat:f.format},fields:'userEnteredFormat'}})),
   ]
   for (const ref of (ws.model as { merges?: string[] }).merges ?? []) {
     const [a, b] = ref.split(':')

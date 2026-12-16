@@ -16,7 +16,7 @@ export function reportLiveIssues(lines:ReportExcelLine[],year:number):ReportLive
     for(let c=28;c<34;c++)if(t(c)){
       const point=reportSchedulePoint(t(c),year,weeks);dates.set(c,point)
       if(point.error)add(c,'date',point.error)
-      else if(/^20\d{2}/.test(t(c))&&Number(t(c).slice(0,4))!==year)add(c,'date',`작성 연도 ${year}년과 다른 날짜입니다.`,t(c).replace(/^20\d{2}/,String(year)))
+      else if(/^20\d{2}/.test(t(c))&&Number(t(c).slice(0,4))!==year){const corrected=t(c).replace(/^20\d{2}/,String(year));add(c,'date',`작성 연도 ${year}년과 다른 날짜입니다.`,reportSchedulePoint(corrected,year,weeks).error?undefined:corrected)}
     }
     for(const [a,b] of [[28,29],[28,30],[29,30],[31,32],[31,33],[32,33]]){const first=dates.get(a),last=dates.get(b);if(first&&!first.error&&last&&!last.error&&first.index!==null&&last.index!==null&&(last.index<first.index||(first.day!==null&&last.day!==null&&last.day<first.day))&&!issues.some(i=>i.lineId===line.id&&i.col===b))add(b,'date',`${REPORT_HEADERS[a]} ${t(a)}보다 빠릅니다.`)}
     for(const [col,options]of [[6,['과제','일반','일상']],[8,['상','중','하']],[9,['상','중','하']],[10,['신규','개선']],[17,['수행','점검']]] as [number,string[]][])if(t(col)&&!options.includes(t(col)))add(col,'value',`선택 가능한 값: ${options.join(', ')}`,undefined,options)
