@@ -8,7 +8,7 @@ import { actualUpdates } from '../../utils/workReportActualSync'
 import { reportTeamAssignees, reportPersonRank } from '../../utils/reportAssignments'
 import { normalizeReportName } from '../../utils/reportDirectors'
 import { findReportPerson, isReportDirector } from '../../utils/reportDirectors'
-import { reportTaskCount } from '../../utils/reportTaskIdentity'
+import { reportTaskCount, reportTaskIdentity } from '../../utils/reportTaskIdentity'
 import FileChip from '../ui/FileChip'
 import { readWorkReportData, type ReportDataImport, type ReportImportAudit } from '../../utils/workReportDataImport'
 import WorkReportImportDialog from './WorkReportImportDialog'
@@ -170,7 +170,13 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
   const selectedTasks=listRows.filter(isSelected)
   const selectedIds=new Set(selectedTasks.flatMap(row=>row.excelIds))
   const selectedGroups=new Set(fullExcelLines.filter(row=>selectedIds.has(row.id)).map(row=>row.sourceKey.replace(/:team:.*$/,'')))
-  const allExcelLines=fullExcelLines.filter(row=>selectedIds.has(row.id)||(row.supervisor&&selectedGroups.has(row.sourceKey.replace(/:team:.*$/,'')))).map((row,index)=>({...row,values:row.values.map((value,col)=>col===0?index+1:value)}))
+  const excludedImportedTasks=new Set(listRows.filter(row=>row.imported&&!isSelected(row)).map(row=>reportTaskIdentity(row.task)))
+  const allExcelLines=fullExcelLines.filter(row=>{
+    if(selectedIds.has(row.id))return true
+    // Imported reviewer rows belong in Excel even when absent from the task view.
+    if(row.imported)return !excluded.has(row.sourceKey)&&!excluded.has(`list:${row.id}`)&&!excludedImportedTasks.has(reportTaskIdentity(String(row.values[5]??'')))
+    return row.supervisor&&selectedGroups.has(row.sourceKey.replace(/:team:.*$/,''))
+  }).map((row,index)=>({...row,values:row.values.map((value,col)=>col===0?index+1:value)}))
   const excelLines=filterReportExcel(allExcelLines,filters)
   const filterRows=listRows
   const teamOptions=new Map(filterRows.filter(r=>r.team).map(r=>[normalizeReportTeam(r.team),canonicalReportTeam(r.team)]))
