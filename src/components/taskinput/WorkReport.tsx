@@ -18,6 +18,7 @@ import { matchesReportView, filterReportExcel } from '../../utils/workReportFilt
 import Select from '../ui/Select'
 import { canonicalReportTeam } from '../../utils/reportTeams'
 import WorkReportExcelView from './WorkReportExcelView'
+import FileChip from '../ui/FileChip'
 import { reportCellText, reportExcelLines, applyReportReview, reportReviewValues, reportReviewToTasks, selectReportExcelLines, canEditReportCell, emptyReportReview, type ReportReviewEdits, type ReportExcelLine, editReportListRow, type ReportListRow } from '../../utils/workReportReview'
 import { readReportMembers, reportRowDefaults } from '../../utils/workReportDefaults'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -61,7 +62,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
   const [creating,setCreating]=useState(false)
   const [rebuildFile,setRebuildFile]=useState<File|null>(null)
   const [rebuildError,setRebuildError]=useState('')
-  const [replaceId,setReplaceId]=useState('')
+  const rebuildFileInput=useRef<HTMLInputElement>(null)
   const [planId,setPlanId]=useState('')
   const [rebuildMode,setRebuildMode]=useState<'replace'|'new'>('new')
   const [showUpdates,setShowUpdates]=useState(false)
@@ -293,8 +294,9 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
     if(saved){await openDocument(saved);return}
     setActualRowSnapshot(false);setFileKind(kind);setSourceSnapshot([]);setPptTemplate(null);setEdits({});setReview(emptyReportReview());setExcluded(new Set());setDocumentId('');setSavedFingerprint('');setImportAudit(undefined);setSourcePlanId(undefined);setSourcePlanUpdatedAt(undefined);resetFilters();setMessage(kind==='plan'?'PPT 불러오기 또는 엑셀 업로드로 업무계획을 시작해 주세요.':'저장된 업무계획을 불러와 주세요.')
   }
+  const overwriteTarget=documents.find(d=>d.year===newYear&&d.kind===newKind&&d.id===documentId)
   async function createDocument(){
-    const existing=documents.find(d=>d.year===newYear&&d.kind===newKind&&d.id===replaceId)
+    const existing=overwriteTarget
     if(rebuildMode==='replace'&&!existing)return
     if(newKind==='plan'&&!rebuildFile)return
     const draftId=`${reportDocumentId(newYear,newKind)}:${crypto.randomUUID()}`
@@ -387,7 +389,7 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
   }
   const emptyPlan=fileKind==='plan'&&!fullExcelLines.length
   function openRebuild(){
-    setNewYear(reportYear);setNewKind(fileKind);setReplaceId(documentId);setPlanId('')
+    setNewYear(reportYear);setNewKind(fileKind);setPlanId('')
     setRebuildMode('new');setRebuildFile(null);setRebuildError('');setCreating(true)
   }
   const outputActions=stage!=='task'&&view==='excel'&&<Button size="sm" variant="primary" disabled={busy||!outputLines.length||!template||unimportedTemplate} onClick={()=>void download()}><Download {...icSm}/>{busy?'처리 중…':`${reportYear}년 ${fileKind==='plan'?'계획':'실적'} 다운로드 (${selectedCount}행)`}</Button>
@@ -400,13 +402,15 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
     <h1 className="sr-only">업무 계획 실적</h1>
     <nav aria-label="업무 작성 단계" className="flex w-fit max-w-full flex-wrap items-center gap-y-1 py-1">{([['task','과제계획','PPT'],['plan','업무계획','엑셀'],['actual','업무실적','실적 입력']] as const).map(([step,title,sub],index)=><div key={step} className="flex min-w-0 items-center"><button type="button" disabled={busy} aria-current={stage===step?'step':undefined} aria-label={`${index+1}단계 ${title}`} onClick={()=>void changeStage(step)} className={`flex min-w-0 items-center gap-2 rounded-control px-2 py-1 text-left ${stage===step?'font-semibold text-accent':'text-label-2 hover:bg-black/[0.04]'}`}><span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border text-sm ${stage===step?'border-accent bg-accent text-white':'border-separator bg-white'}`}>{index+1}</span><span className="text-sm">{title}<span className="ml-2 text-xs font-normal text-label-3">{sub}</span></span></button>{index<2&&<span aria-hidden="true" className="mx-3 w-10 shrink-0 border-t border-separator"/>}</div>)}</nav>
     <div data-testid="report-document-toolbar" className="flex flex-wrap items-center gap-2">
-      <Select onOptionDelete={id=>setDeleteDocumentId(id)} aria-label="저장된 작성본" value={documentId} disabled={busy||!template} onChange={e=>{const saved=documents.find(d=>d.id===e.target.value);if(saved)void openDocument(saved)}} className="h-8 w-52 px-2.5 text-sm"><option value="">저장된 작성본 선택</option>{documents.filter(d=>d.kind===fileKind).map(d=><option key={d.id} value={d.id}>{d.year}년 업무{d.kind==='plan'?'계획':'실적'} · {new Date(d.updatedAt).toLocaleString('ko-KR')}</option>)}</Select>
+      {fileKind==='actual'
+        ?<strong className="whitespace-nowrap px-2 text-sm text-label">{reportYear}년 업무실적</strong>
+        :<Select onOptionDelete={id=>setDeleteDocumentId(id)} aria-label="저장된 작성본" value={documentId} disabled={busy||!template} onChange={e=>{const saved=documents.find(d=>d.id===e.target.value);if(saved)void openDocument(saved)}} className="h-8 w-52 px-2.5 text-sm"><option value="">저장된 작성본 선택</option>{documents.filter(d=>d.kind===fileKind).map(d=><option key={d.id} value={d.id}>{d.year}년 업무{d.kind==='plan'?'계획':'실적'} · {new Date(d.updatedAt).toLocaleString('ko-KR')}</option>)}</Select>}
       <span role="status" aria-label="작성본 저장 상태" title="이 브라우저에 보관됩니다" className={documentSaved?'text-xs text-label-2':'text-xs text-accent'}>{documentSaved?'저장됨':'저장 필요'}</span>
-      {!emptyPlan&&<Button size="sm" disabled={busy||!template} onClick={openRebuild}><Plus {...icSm}/>다시 만들기</Button>}
+      {fileKind==='plan'&&!emptyPlan&&<Button size="sm" disabled={busy||!template} onClick={openRebuild}><Plus {...icSm}/>다시 만들기</Button>}
       {!emptyPlan&&!documentSaved&&<Button size="sm" disabled={busy||!template} onClick={()=>void saveDocument()}><Save {...icSm}/>저장</Button>}
       {stage==='plan'&&!emptyPlan&&onCreateProgress&&<Button size="sm" disabled={busy||!outputLines.length} onClick={()=>onCreateProgress(reportYear,reportReviewToTasks(outputLines,taskSources,{},false,true))}><FileSpreadsheet {...icSm}/>추진현황으로 내보내기</Button>}
-      {fileKind==='actual'&&<Button size="sm" disabled={busy} onClick={()=>{setNewYear(reportYear);setNewKind('actual');setReplaceId(documentId);setPlanId(sourcePlanId??recentPlanId??'');setRebuildMode('new');setRebuildError('');setCreating(true)}}><FilePenLine {...icSm}/>업무계획 불러오기</Button>}
-{fileKind==='actual'&&<Button size="sm" disabled={busy||!listRows.length} onClick={()=>void checkProgressUpdates()}><RotateCcw {...icSm}/>추진현황 업데이트{progressUpdates.updates.length>0?` (${progressUpdates.updates.length})`:''}</Button>}
+      {fileKind==='actual'&&<Button size="sm" disabled={busy} onClick={()=>{setNewYear(reportYear);setNewKind('actual');setPlanId(sourcePlanId??recentPlanId??'');setRebuildMode('new');setRebuildError('');setCreating(true)}}><FilePenLine {...icSm}/>업무계획 불러오기</Button>}
+{fileKind==='actual'&&listRows.length>0&&<Button size="sm" disabled={busy} onClick={()=>void checkProgressUpdates()}><RotateCcw {...icSm}/>추진현황 업데이트{progressUpdates.updates.length>0?` (${progressUpdates.updates.length})`:''}</Button>}
       <div data-testid="report-source-bar" className="ml-auto flex min-w-0 items-center gap-2 text-xs text-label-2">
         {fileKind==='plan'&&importAudit&&liveIssues.length>0&&<Button size="sm" title={`${importAudit.name} · ${importAudit.imported}행 검사`} onClick={()=>setShowImportIssues(true)}>확인·수정 {liveIssues.length}건</Button>}
       </div>
@@ -451,7 +455,44 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
       </div>
     </div>}
     {showUpdates&&<Modal title="추진현황 → 업무실적 업데이트" size="lg" onClose={()=>setShowUpdates(false)} footer={<><Button onClick={()=>setShowUpdates(false)}>취소</Button><Button variant="primary" disabled={busy||!updateKeys.size} onClick={()=>void applyProgressUpdates()}>선택 {updateKeys.size}건 반영·저장</Button></>}><p className="mb-3 text-xs text-label-2">{(progressSnapshot??data).source} · {(progressSnapshot??data).year}년 · {progressSnapshot?'구글시트 최신 내용을 확인했습니다.':'현재 불러온 추진현황 기준입니다.'} 빈 실적 날짜는 기존 입력을 지우지 않습니다. 주차 정보는 주차 단위로 유지됩니다.</p>{progressUpdates.issues.map(issue=><p key={issue} role="alert" className="mb-2 text-sm text-danger">{issue}</p>)}{!progressUpdates.updates.length&&<p className="text-sm">반영할 변경 내용이 없습니다.</p>}<div className="max-h-[55vh] space-y-2 overflow-auto">{progressUpdates.updates.map(update=><label key={update.key} className="flex gap-3 rounded-control border border-separator p-3"><input type="checkbox" checked={updateKeys.has(update.key)} onChange={e=>setUpdateKeys(old=>{const next=new Set(old);if(e.target.checked)next.add(update.key);else next.delete(update.key);return next})}/><span><strong className="text-sm">{update.task}</strong>{update.changes.map(change=><span key={change} className="block text-xs text-label-2">{change}</span>)}</span></label>)}</div></Modal>}
-    {creating&&<Modal title={`${newKind==='plan'?'업무계획':'업무실적'} 다시 만들기`} size="md" busy={busy} onClose={()=>setCreating(false)} footer={<><Button disabled={busy} onClick={()=>setCreating(false)}>취소</Button><Button variant="primary" disabled={busy||!Number.isInteger(newYear)||newYear<2000||newYear>2100||(newKind==='plan'&&!rebuildFile)||(newKind==='actual'&&!documents.some(d=>d.year===newYear&&d.kind==='plan'))||(rebuildMode==='replace'&&!documents.some(d=>d.year===newYear&&d.kind===newKind&&d.id===replaceId))} onClick={()=>void createDocument()}>{newKind==='plan'?'파일 가져오기':rebuildMode==='replace'?'덮어쓰기':'새로 만들기'}</Button></>}><label className="flex items-center gap-3 text-sm">연도<input aria-label="새 작성본 연도" disabled={busy} type="number" min={2000} max={2100} value={newYear} onChange={e=>setNewYear(Number(e.target.value))} className="h-8 w-28 rounded-control border border-separator px-2"/></label><div className="mt-4 space-y-2">{(['replace','new'] as const).map(mode=><label key={mode} className="flex gap-3 rounded-control border border-separator p-3 text-sm"><input type="radio" name="rebuild" disabled={busy} checked={rebuildMode===mode} onChange={()=>setRebuildMode(mode)}/><span>{mode==='replace'?'기존 데이터 덮어쓰기':'새 작성본 만들기'}<small className="mt-1 block text-label-2">{mode==='replace'?'해당 연도의 선택된 작성본을 교체합니다.':'기존 작성본을 유지하고 별도로 저장합니다.'}</small></span></label>)}</div>{newKind==='plan'?<label className="mt-4 block text-sm">PPT 또는 엑셀 업로드<input type="file" accept=".pptx,.xlsx" disabled={busy} className="mt-1 block w-full rounded-control border border-separator p-2 text-sm" onChange={e=>{setRebuildFile(e.target.files?.[0]??null);setRebuildError('')}} /></label>:<p className="mt-3 text-xs text-label-2">선택한 업무계획의 행을 가져옵니다. 업무명과 착수·중간·완료 실적을 입력할 수 있습니다.</p>}{rebuildError&&<p role="alert" className="mt-2 text-sm text-danger">{rebuildError}</p>}{newKind==='actual'&&<Select aria-label="불러올 업무계획" disabled={busy} value={planId} onChange={e=>setPlanId(e.target.value)} className="mt-3 h-8 w-full px-2 text-sm"><option value="">최근 저장한 업무계획</option>{documents.filter(d=>d.year===newYear&&d.kind==='plan').map(d=><option key={d.id} value={d.id}>{d.year}년 계획 · {new Date(d.updatedAt).toLocaleString('ko-KR')}</option>)}</Select>}{rebuildMode==='replace'&&<Select aria-label="덮어쓸 작성본" disabled={busy} value={replaceId} onChange={e=>setReplaceId(e.target.value)} className="mt-3 h-8 w-full px-2 text-sm"><option value="">작성본 선택</option>{documents.filter(d=>d.year===newYear&&d.kind===newKind).map(d=><option key={d.id} value={d.id}>{d.year}년 · {new Date(d.updatedAt).toLocaleString('ko-KR')}</option>)}</Select>}</Modal>}
+    {creating&&<Modal title={newKind==='plan'?'업무계획 다시 만들기':'업무계획 불러오기'} size="md" busy={busy} onClose={()=>setCreating(false)} footer={<>
+      <Button disabled={busy} onClick={()=>setCreating(false)}>취소</Button>
+      <Button variant="primary" disabled={busy||!Number.isInteger(newYear)||newYear<2000||newYear>2100||(newKind==='plan'&&!rebuildFile)||(newKind==='actual'&&!documents.some(d=>d.year===newYear&&d.kind==='plan'))||(rebuildMode==='replace'&&!overwriteTarget)} onClick={()=>void createDocument()}>
+        {newKind==='plan'?'파일 가져오기':'계획 가져오기'}
+      </Button>
+    </>}>
+      <label className="flex items-center gap-3 text-sm">연도
+        <input aria-label="새 작성본 연도" disabled={busy} type="number" min={2000} max={2100} value={newYear} onChange={e=>{
+          const year=Number(e.target.value)
+          setNewYear(year)
+          if(year!==overwriteTarget?.year)setRebuildMode('new')
+        }} className="h-8 w-28 rounded-control border border-separator px-2"/>
+      </label>
+      <div className="mt-4 space-y-2">
+        {(['replace','new'] as const).map(mode=><label key={mode} className={`flex gap-3 rounded-control border border-separator p-3 text-sm ${mode==='replace'&&!overwriteTarget?'opacity-50':''}`}>
+          <input type="radio" name="rebuild" disabled={busy||(mode==='replace'&&!overwriteTarget)} checked={rebuildMode===mode} onChange={()=>setRebuildMode(mode)}/>
+          <span>{mode==='replace'?'기존 데이터 덮어쓰기':'새 작성본 만들기'}
+            <small className="mt-1 block text-label-2">{mode==='new'?'별도 작성본으로 저장합니다.':overwriteTarget?'현재 열어 둔 작성본에 반영합니다.':'선택한 연도에 현재 열어 둔 저장본이 없습니다.'}</small>
+          </span>
+        </label>)}
+      </div>
+      {newKind==='plan'?<div className="mt-4 flex flex-wrap items-center gap-2">
+        <input ref={rebuildFileInput} type="file" accept=".pptx,.xlsx" className="hidden" onChange={e=>{
+          const file=e.target.files?.[0]
+          if(file){setRebuildFile(file);setRebuildError('')}
+          e.target.value=''
+        }}/>
+        <Button size="sm" disabled={busy} onClick={()=>rebuildFileInput.current?.click()}><Upload {...icSm}/>{rebuildFile?'파일 변경':'PPT 또는 엑셀 선택'}</Button>
+        {rebuildFile&&<FileChip name={rebuildFile.name} disabled={busy} removeLabel="선택한 파일 제거" onRemove={()=>{setRebuildFile(null);setRebuildError('')}}/>}
+      </div>:<>
+        <p className="mt-3 text-xs text-label-2">선택한 업무계획의 행을 가져옵니다. 업무명과 착수·중간·완료 실적을 입력할 수 있습니다.</p>
+        <Select aria-label="불러올 업무계획" disabled={busy} value={planId} onChange={e=>setPlanId(e.target.value)} className="mt-3 h-8 w-full px-2 text-sm">
+          <option value="">최근 저장한 업무계획</option>
+          {documents.filter(d=>d.year===newYear&&d.kind==='plan').map(d=><option key={d.id} value={d.id}>{d.year}년 계획 · {new Date(d.updatedAt).toLocaleString('ko-KR')}</option>)}
+        </Select>
+      </>}
+      {rebuildError&&<p role="alert" className="mt-2 text-sm text-danger">{rebuildError}</p>}
+    </Modal>}
     {editingKey && editCopy && <Modal title="업무 내용·계획·실적 작성" size="report-form" onClose={()=>setEditingKey(null)} sub={fileKind==='plan'?'업무계획을 작성합니다.':'실적 작성본을 수정합니다. 저장된 계획은 유지됩니다.'} footer={<><Button variant="ghost" onClick={()=>{const r=listRows.find(r=>r.key===editingKey);if(r)setEditCopy(reportRowDefaults({...r},people,!!template?.fields?.includes('Z'),reportYear))}}><RotateCcw {...icSm} />원본으로 되돌리기</Button><Button onClick={()=>setEditingKey(null)}>취소</Button><Button variant="primary" disabled={!editCopy.task.trim()} onClick={saveEdit}>작성 내용 저장</Button></>}>
       {formError && <p role="alert" className="mb-4 text-sm text-danger">{formError}</p>}
       <WorkReportForm fileKind={fileKind} row={editCopy} onChange={setEditCopy} people={people} template={template}/>

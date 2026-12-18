@@ -69,7 +69,7 @@ def faqfix(h):
     h=re.sub(r'<div><b>([^<]*)</b>((?:(?!</div>).)*)</div>', lambda m: '<div><b>'+m.group(1)+'</b>'+lines(m.group(2))+'</div>', h, flags=re.S)
     return re.sub(r'<p class="raw">(.*?)</p>', lambda m: lines(m.group(1)), h, flags=re.S)
 
-WHO = {'sheet': 'admin', 'newyear': 'manager'}  # 그 외 장은 모두에게 보임(성과관리 책은 통째로 팀장 · 관리자)
+WHO = {'sheet': 'admin', 'newyear': 'manager', 'work-report': 'manager'}  # 그 외 장은 모두에게 보임(성과관리 책은 통째로 팀장 · 관리자)
 
 def chapter2(c, no, book=''):
     id, sec, title, lead, badge, body, key = c
@@ -136,7 +136,7 @@ index = f"""<!doctype html>
 <main style="max-width:880px;margin:0 auto;padding:40px 20px">
 <section class="hero"><div><div class="eyebrow">Manuals</div><h1>어떤 일을 하시나요?</h1><p>과제 입력은 연구소 모두가, 성과관리는 팀장이 씁니다. 각 매뉴얼은 준비할 데이터부터 순서대로 안내합니다.</p></div></section>
 <div class="book-cards">
-<a href="tasks.html"><h3>과제 입력 매뉴얼</h3><p>관리 · 권한 설정 · 실적관리 시트(관리자) → 로그인 → 공유된 시트 불러오기 → 시트 · 연도 메뉴 → 추진현황 입력하기 · 구글시트에 업데이트 → 보드 · 타임라인 · 진척률</p></a>
+<a href="tasks.html"><h3>과제 입력 매뉴얼</h3><p>관리 · 권한 설정 · 실적관리 시트(관리자) → 로그인 → 업무 계획 실적 → 시트 · 연도 메뉴 → 추진현황 입력 및 저장 → 보드 · 타임라인 · 진척률</p></a>
 <a data-who="manager" href="perf.html"><h3>성과관리 매뉴얼</h3><p>준비(과제 가져올 곳 · 인사기록카드 · 이전 성과) → 평가 목록(팀 · 새 평가) → 과제관리(평가 대상 · 성과등급 · 목표/성과) → 피어리뷰 · 평가하기 → 평가결과 · 리포트 → 승진 시뮬레이션 · 면담 · 데이터 백업</p></a>
 </div>
 <p class="privacy" style="margin-top:28px">화면의 인물·과제·조직 정보는 모두 설명용 가상 데이터입니다.</p>

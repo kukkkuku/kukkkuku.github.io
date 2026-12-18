@@ -98,7 +98,7 @@ function useShellNav() {
       } catch {
         // 모르면 추진현황 장
       }
-      setManual({ area: 'tasks', chapter: board ? 'views' : taskMenu === 'report' ? 'progress' : taskMenu })
+      setManual({ area: 'tasks', chapter: board ? 'views' : taskMenu === 'report' ? 'work-report' : taskMenu })
     } else if (mode === 'perf') setManual({ area: 'perf', chapter: inPerf ? PERF_MANUAL[perfStage] : 'start' })
     else setManual({})
   }
@@ -386,7 +386,7 @@ export default function Sidebar({ perf, collapsed, width, animate = true }: { pe
       aria-label="메뉴"
     >
       <div className="relative z-40 mt-2 flex items-center gap-0.5">
-        <div className="min-w-[60px] flex-1">{item('home', '홈', House, mode === 'home', () => mode !== 'home' && setMode('home'))}</div>
+        <div className={`flex-1 ${collapsed ? 'min-w-0' : 'min-w-[60px]'}`}>{item('home', '홈', House, mode === 'home', () => mode !== 'home' && setMode('home'))}</div>
         {!collapsed && <AppVersion compact align="left" />}
       </div>
       <nav className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
