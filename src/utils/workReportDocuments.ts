@@ -3,12 +3,13 @@ import { accountScope } from './accountScope'
 import type { ReportImportAudit } from './workReportDataImport'
 import type { ReportEdits, WorkReportRow } from './workReport'
 import type { PptReportTemplate } from './pptReportTemplate'
-import type { ReportReviewEdits } from './workReportReview'
+import { emptyReportReview, type ReportExcelLine, type ReportReviewEdits } from './workReportReview'
 import type { ReportFileKind } from './workReportAnnual'
 import { readReportTemplate, type ReportTemplate } from './workReportExcel'
 
 export interface ReportDocument {
   importAudit?:ReportImportAudit
+  actualRowSnapshot?:boolean
   sourcePlanId?:string
   sourcePlanUpdatedAt?:string
   id:string; year:number; kind:ReportFileKind; storageBase:string; updatedAt:string
@@ -52,15 +53,16 @@ export async function readReportDocumentTemplate(id:string):Promise<ReportTempla
 }
 
 // 계획 원본과 참조를 공유하지 않는 별도 실적 작성본. 실적 날짜는 새로 입력한다.
-export function actualDocumentFromPlan(plan:ReportDocument):ReportDocument{
+export function actualDocumentFromPlan(plan:ReportDocument,lines:ReportExcelLine[]):ReportDocument{
   const actual:ReportDocument=JSON.parse(JSON.stringify(plan))
   actual.id=reportDocumentId(plan.year,'actual');actual.kind='actual';actual.updatedAt=new Date().toISOString()
   actual.sourcePlanId=plan.id
   actual.sourcePlanUpdatedAt=plan.updatedAt
   actual.storageBase=`work-report-document:v1:${accountScope()}:${actual.id}`
-  for(const row of actual.sourceRows){row.actualStart='';row.actualMid='';row.actualEnd=''}
-  for(const edit of Object.values(actual.edits)){edit.actualStart='';edit.actualMid='';edit.actualEnd=''}
-  for(const patch of Object.values(actual.review.patches))for(const col of [31,32,33])patch[col]=''
-  for(const line of actual.review.added)for(const col of [31,32,33])line.values[col]=null
+  actual.actualRowSnapshot=true
+  actual.sourceRows=[]
+  actual.edits={}
+  actual.excluded=[]
+  actual.review={...emptyReportReview(),added:lines.map(line=>({...line,values:line.values.map((value,col)=>col>=31?null:value)}))}
   return actual
 }

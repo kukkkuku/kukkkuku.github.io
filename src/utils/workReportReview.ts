@@ -163,3 +163,21 @@ export function editReportListRow(lines:ReportExcelLine[],review:ReportReviewEdi
   }
   return {...review,patches,added,removed:[...removed],order,common:{...review.common,...Object.fromEntries(replacements.map(id=>[`list:${id}`,{...edited.ow,_officeManual:edited.officeManual?'1':'0',_assigneeOrderManual:edited.assigneeOrderManual?'1':'0',_assigneesInitialized:edited.assigneesInitialized?'1':'0'}]))}}
 }
+
+export function selectReportExcelLines(fullExcelLines:ReportExcelLine[],listRows:ReportListRow[],excluded:Set<string>){
+  const isSelected=(row:ReportListRow)=>!excluded.has(row.sourceKey)&&!row.excelIds.some(id=>excluded.has(`list:${id}`))
+  const selectedTasks=listRows.filter(isSelected)
+  const selectedIds=new Set(selectedTasks.flatMap(row=>row.excelIds))
+  const selectedGroups=new Set(fullExcelLines.filter(row=>selectedIds.has(row.id)).map(row=>row.sourceKey.replace(/:team:.*$/,'')))
+  const excludedImportedTasks=new Set(listRows.filter(row=>row.imported&&!isSelected(row)).map(row=>reportTaskIdentity(row.task)))
+  return fullExcelLines.filter(row=>{
+    if(selectedIds.has(row.id))return true
+    // Imported reviewer rows belong in Excel even when absent from the task view.
+    if(row.imported)return !excluded.has(row.sourceKey)&&!excluded.has(`list:${row.id}`)&&!excludedImportedTasks.has(reportTaskIdentity(String(row.values[5]??'')))
+    return row.supervisor&&selectedGroups.has(row.sourceKey.replace(/:team:.*$/,''))
+  }).map((row,index)=>({...row,values:row.values.map((value,col)=>col===0?index+1:value)}))
+}
+
+export function canEditReportCell(col:number,actual:boolean){
+  return actual ? col===5||col>=31&&col<=33 : col>0&&col<31
+}
