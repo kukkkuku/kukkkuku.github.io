@@ -96,7 +96,7 @@ export default function YearSwitcher({
   }
   // 숨긴 연도는 목록에서 뺀다(지금 보는 연도 · 입력 중인 연도 · 이 브라우저 연도는 숨기지 않는다)
   const hideable = (rw: { key: string; tabs: string[]; local: boolean }) =>
-    !rw.local && !rw.tabs.includes(title) && !(connectedTitle !== undefined && rw.tabs.includes(connectedTitle)) && !rw.tabs.includes(editableTitle)
+    !rw.local && !rw.tabs.some(t => /^20\d{2}\s+추진현황$/.test(t.trim())) && !rw.tabs.includes(title) && !(connectedTitle !== undefined && rw.tabs.includes(connectedTitle)) && !rw.tabs.includes(editableTitle)
   const shownRows = rows.filter((rw) => !(hideable(rw) && hidden.includes(rw.key)))
   const repOf = (tabs: string[]) =>
     tabs.includes(title) ? title : connectedTitle && tabs.includes(connectedTitle) ? connectedTitle : [...tabs].sort((a, b) => a.length - b.length)[0]

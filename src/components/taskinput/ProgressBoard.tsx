@@ -24,7 +24,7 @@ import { useCanManageSheets } from '../../hooks/useSheetManager'
 import YearSwitcher from './YearSwitcher'
 import { setAppYear, useAppYear } from '../../utils/appYear'
 import SharedSheetPrompt, { writeSheetMeta } from './SharedSheetPrompt'
-import { ACCESS_EVENT, readAccessCache, sharedSheetFor, taskTabOf, taskTabsOf } from '../../utils/accessSheet'
+import { ACCESS_EVENT, readAccessCache, sharedSheetFor, taskTabsOf } from '../../utils/accessSheet'
 import {
   CloudUpload,
   ChartGantt,
@@ -1871,12 +1871,13 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
   }, [appYear, shownTab, !!data])
   // 연도 메뉴: 연결된(입력하는) 시트 연도 · 연결하기(관리자) · 아래에 연결된 시트
   const connectedTitle = curProject && !curProject.data.local ? curProject.data.tabTitle : (readActiveTab() ?? parkedSheet?.data.tabTitle)
-  // 관리자가 「관리 › 실적관리 시트」에서 체크한 탭만 연도 메뉴에 뜬다(정한 적이 없으면 올해 탭 하나). 지금 보는 탭은 늘 보인다.
-  const adminCache = readAccessCache()
-  const adminTabs = taskTabsOf(adminCache) ?? (taskTabOf(adminCache) ? [taskTabOf(adminCache) as string] : [`${now.getFullYear()} 추진현황`])
-  const sheetTabs = allSheetTabs.filter(
-    (t) => ((adminTabs.includes(t) || !allSheetTabs.some((x) => adminTabs.includes(x))) && !hiddenTabs.includes(t)) || t === connectedTitle || t === data?.tabTitle,
-  )
+  const adminTabs = taskTabsOf(readAccessCache()) ?? []
+  const sheetTabs = allSheetTabs.filter((t) => {
+    if (t === connectedTitle || t === data?.tabTitle) return true
+    if (adminTabs.includes(t)) return !hiddenTabs.includes(t)
+    return /^20\d{2}\s+추진현황$/.test(t.trim()) &&
+      !allSheetTabs.some(other => adminTabs.includes(other) && yearOf(other) === yearOf(t))
+  })
   const sheetFileTitle = (curProject && !curProject.data.local ? curProject.data.fileTitle : parkedSheet?.data.fileTitle) ?? null
   const protectedLink = isProtectedSheet(parseSheetUrl(sheetLink)?.spreadsheetId)
   const sheetName = sheetFileTitle ?? (isOperatingSheet(parseSheetUrl(sheetLink)?.spreadsheetId) ? '디자인연구소 실적관리(운영 시트)' : '연결된 시트')
@@ -2773,7 +2774,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
       <MenuSlot>
         <YearSwitcher
           title={data.local ? `local:${data.tabTitle}` : data.tabTitle}
-          sheetLabel={!fromXlsx && curProject && !curProject.data.local && data.spreadsheetId ? `${sheetName} › ${curProject.data.tabTitle}` : undefined}
+          sheetLabel={!fromXlsx && curProject && !curProject.data.local && data.spreadsheetId ? `${sheetName} › ${data.tabTitle}` : undefined}
           tabs={sheetTabs}
           editableTitle={data.local ? (parkedSheet?.data.tabTitle ?? data.tabTitle) : (archive?.data.tabTitle ?? data.tabTitle)}
           loading={yearLoading}
