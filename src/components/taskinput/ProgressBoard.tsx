@@ -893,7 +893,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
       const made = ['plan','current','excel','existing'].includes(o.mode) ? { data: base, left: [] as NewRow[] } : materialize(base, { edits: {}, newRows: rows }, order)
       const project: ShelfItem = o.mode === 'existing' ? existing! : { data: { ...made.data, local: true, yearTabs: undefined }, drafts: { edits: {}, newRows: made.left } }
       if (o.target === 'sheet' || o.target === 'file') {
-        const ok = await createInSheet(project, o.target === 'file', o.mode === 'existing', true)
+        const ok = await createInSheet(project, o.target === 'file', o.mode === 'existing', true, o.overwriteSheet)
         if (ok) { setAppYear(o.year);setTaskMenu('progress') }
         return !!ok
       }
@@ -931,7 +931,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
   }
   // 이 브라우저에서 만든 연도 → 연결된 구글시트 파일에 「YYYY 추진현황」 탭을 만들어 통째로 쓴다(관리자)
   // proj: 방금 만든 연도(아직 화면 상태에 반영되기 전)를 바로 올릴 때
-  async function createInSheet(proj?: ShelfItem, newFile = false, moveLocal = !proj, throwOnFailure = false) {
+  async function createInSheet(proj?: ShelfItem, newFile = false, moveLocal = !proj, throwOnFailure = false, overwriteSheet = false) {
     const d = proj?.data ?? data
     const dr = proj?.drafts ?? drafts
     const order = proj ? Array.from(new Set([...proj.data.rows.map((r) => r.l1), ...proj.drafts.newRows.map((n) => n.l1)])) : l1s
@@ -972,36 +972,17 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
       if (newFile) targetId = await createSpreadsheet(`${d.year ?? now.getFullYear()} 실적관리`, [{ title: d.tabTitle, rows: [['']] }])
       return await withSheetWriteSession(targetId, async session => {
       const { tabs } = newFile ? { tabs: [] as { title: string }[] } : await fetchSpreadsheetTabs(targetId)
-      const taken = (t: string) => tabs.some((x) => x.title.replace(/\s/g, '') === t.replace(/\s/g, ''))
-      // 엑셀에서 올릴 때 같은 이름 탭이 이미 있으면 새 탭을 만들지 않고 그 탭에 그대로 덮어쓴다(저장 전에 확인 창으로 한 번 더 묻는다)
-      let tabTitle = d.tabTitle
-      let updateExisting = false
-      if (fromXlsx) {
-        const same = tabs.find((x) => x.title.replace(/\s/g, '') === d.tabTitle.replace(/\s/g, ''))
-        if (same) {
-          tabTitle = same.title
-          updateExisting = true
-        }
-      }
-      // 기존 탭 덮어쓰기는 올리기 전에 알리고 확인받는다(이름 없이 값만 있는 줄도 같은 자리에 그대로 올라간다)
-      const skippedMsg = ''
-      if (
-        (updateExisting || skippedMsg) &&
-        !(await askConfirm({
-          title: updateExisting ? `「${tabTitle}」 탭에 덮어쓰기` : '구글시트로 올리기',
-          message: [
-            updateExisting ? `연결된 시트의 「${tabTitle}」 탭 내용을 이번 엑셀 내용으로 바꿉니다.\n그 탭의 지금 내용(팀이 시트에서 고친 것 포함)은 엑셀 내용으로 덮어써집니다. 새 탭은 만들지 않습니다.` : '',
-            skippedMsg,
-          ]
-            .filter(Boolean)
-            .join('\n\n'),
-          confirmLabel: updateExisting ? '덮어쓰기' : '올리기',
-          tone: updateExisting ? 'danger' : 'accent',
-        }))
-      )
-        return
-      if (!updateExisting && taken(tabTitle))
-        throw new Error(`연결된 시트에 이미 「${d.tabTitle}」 탭이 있습니다. 시트에서 탭 이름을 바꾸거나 지운 뒤 다시 해 주세요.`)
+      const existingTab=tabs.find(tab=>tab.title.replace(/\s/g,'')===d.tabTitle.replace(/\s/g,''))
+      if(overwriteSheet&&!existingTab)throw new Error(`「${d.tabTitle}」 탭을 찾을 수 없습니다. 탭 목록을 다시 확인해 주세요.`)
+      const updateExisting=!!existingTab&&(fromXlsx||overwriteSheet)
+      const tabTitle=updateExisting&&existingTab?existingTab.title:d.tabTitle
+      if(existingTab&&!updateExisting)throw new Error(`「${tabTitle}」 탭이 이미 있습니다. 연도 목록을 새로 불러온 뒤 덮어쓰기를 선택해 주세요.`)
+      if(updateExisting&&!(await askConfirm({
+        title:`「${tabTitle}」 탭에 덮어쓰기`,
+        message:`「${tabTitle}」 탭의 현재 내용과 일정을 가져온 데이터로 교체합니다. 팀원이 시트에서 직접 수정한 내용도 교체됩니다.`,
+        confirmLabel:'덮어쓰기',
+        tone:'danger',
+      })))return
       const wb = buildProgressWorkbook(styled, { edits: {}, newRows: [] }, order, {})
       const ws = wb.worksheets[0]
       const frozenCols = Object.keys(m.data.levelCols ?? {}).length + 1
@@ -1023,7 +1004,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
               fields: 'gridProperties.frozenRowCount,gridProperties.frozenColumnCount',
             },
           },
-        ], session)
+        ], session, { existingOnly: true })
       else
         await createSheetTab(targetId, tabTitle, { rows: ws.rowCount + 100, cols: ws.columnCount + 5, frozenRows: 2, frozenCols }, (id) =>
           worksheetRequests(ws, id),
@@ -1046,8 +1027,8 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
       setMessage(
         newFile
           ? `새 구글시트 「${d.year ?? now.getFullYear()} 실적관리」를 만들어 연결했습니다. 팀원이 쓰려면 ① 구글시트에서 팀원에게 공유 ② 관리 › 권한 · 시트 설정의 팀별 과제 시트를 이 파일로 바꿔 주세요.`
-          : fromXlsx && updateExisting
-          ? `엑셀 내용으로 「${tabTitle}」 탭을 덮어썼습니다. 새 탭은 만들지 않았고, 이 탭과 연결됩니다.`
+          : updateExisting
+          ? `「${tabTitle}」 탭에 덮어썼습니다.`
           : `구글시트에 「${tabTitle}」 탭을 만들었습니다. 이제 이 연도는 시트와 연결됩니다.`,
       )
       return true

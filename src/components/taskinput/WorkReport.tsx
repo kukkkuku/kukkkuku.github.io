@@ -22,7 +22,7 @@ import WorkReportExcelView from './WorkReportExcelView'
 import { reportCellText, reportExcelLines, applyReportReview, reportReviewValues, reportReviewToTasks, selectReportExcelLines, canEditReportCell, emptyReportReview, type ReportReviewEdits, type ReportExcelLine, editReportListRow, type ReportListRow } from '../../utils/workReportReview'
 import { readReportMembers, reportRowDefaults } from '../../utils/workReportDefaults'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Download, FileSpreadsheet, Pencil, RotateCcw, Upload, Plus, Save, FilePenLine, Trash2, Settings2 } from 'lucide-react'
+import { Download, FileSpreadsheet, Pencil, RotateCcw, Upload, Plus, Save, FilePenLine, Trash2 } from 'lucide-react'
 import Button from '../Button'
 import IconButton from '../IconButton'
 import Modal from '../ui/Modal'
@@ -92,15 +92,6 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
   const stage=fileKind==='actual'?'actual':planStage
   const reviewKey=`${storageKey}:excel`
   const [review,setReview]=useState<ReportReviewEdits>(()=>initialDocument?cachedReportReview(initialDocument):readReview(reportStorageGet(`${storageKey}:excel`)!==null?`${storageKey}:excel`:reportYear===legacyYear?`${storageBase}:excel`:`${storageKey}:excel`))
-  function changeReportYear(year:number){
-    if(year===reportYear)return
-    const saved=documents.find(d=>d.year===year&&d.kind===fileKind);if(saved){void openDocument(saved);return}
-    setDocumentId('');setSavedFingerprint('')
-    setEdits(annualReportEdits(storageBase,year,legacyYear))
-    const key=`${storageBase}:year:${year}:excel`
-    setReview(readReview(reportStorageGet(key)!==null?key:year===legacyYear?`${storageBase}:excel`:key))
-    setExcluded(new Set());resetFilters();setMessage('');setReportYear(year)
-  }
   useEffect(()=>{let active=true;void reportStorageWrite([[reviewKey,JSON.stringify(review)],[storageKey,JSON.stringify(edits)]]).then(()=>{if(active)setCacheError('')},()=>{if(active)setCacheError('임시 저장하지 못했습니다. 화면을 유지하고 엑셀을 다운로드해 주세요.')});return()=>{active=false}},[review,reviewKey,edits,storageKey])
   const [excluded, setExcluded] = useState<Set<string>>(()=>new Set(initialDocument?.excluded??[]))
   const [query, setQuery] = useState('')
@@ -114,7 +105,6 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
 
   const [template, setTemplate] = useState<ReportTemplate | null>(null)
   const defaultTemplate=useRef<ReportTemplate|null>(null)
-  const fileRef = useRef<HTMLInputElement>(null)
   const pptRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     let active=true
@@ -242,16 +232,6 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
     if(replaceRows){setExcluded(new Set());setScheduleUndo([]);if(importTemplate)setTemplate(importTemplate)}
     if(!listRows.length){setTemplate(importTemplate??defaultTemplate.current);setReportYear(year);setFileKind(kind);setSourceSnapshot([]);setPptTemplate(null);setEdits({});setExcluded(new Set());setStorageBase(documentId?`work-report-document:v1:${accountScope()}:${documentId}`:`work-report-import:v1:${accountScope()}:${crypto.randomUUID()}`);setDocumentId(documentId||`${reportDocumentId(year,kind)}:${crypto.randomUUID()}`);setSavedFingerprint('')}
     setReview(merged.review);setImportAudit(audit);setTemplateOnlyApproved(true);resetFilters();setView('excel');setPlanStage('plan');setImportPreview(null);setError('');setMessage(replaceRows?`기존 ${fullExcelLines.length}행을 엑셀 ${merged.after}행으로 교체했습니다. 확인 후 저장해 주세요.`:`엑셀 ${merged.added}행을 반영했습니다. 전체 ${merged.before} → ${merged.after}행입니다. 같은 과제에서 원본 명단에 없는 ${merged.pptExcluded}행을 제외하고 ${merged.pptUpdated}행을 원본 값으로 교체했습니다. 원본에 없는 PPT 자동 생성·이전 업로드 과제는 제외했습니다. 직접 추가한 과제는 유지합니다. 기존·업로드 중복 ${merged.duplicates}행은 추가하지 않았습니다. 확인 후 저장해 주세요.`)
-  }
-  async function loadTemplate(file: File) {
-    setBusy(true); setError(''); setMessage('')
-    try {
-      const bytes=await file.arrayBuffer(),next=await readReportTemplate(bytes,file.name)
-      if(next.dataRowCount&&fileKind==='plan'){setImportTemplate(next);setImportPreview(await readWorkReportData(bytes,file.name))}
-      else{setTemplate(next);setTemplateOnlyApproved(true);setMessage('빈 출력 양식을 불러왔습니다. 현재 업무 데이터는 유지됩니다.')}
-    }
-    catch (e) { setError(e instanceof Error ? e.message : '양식을 읽지 못했습니다.') }
-    finally { setBusy(false); if (fileRef.current) fileRef.current.value = '' }
   }
   async function loadCriteria(file: File) {
     setBusy(true); setError(''); setMessage('')
@@ -444,11 +424,10 @@ export default function WorkReport({ data, drafts, l1s, onCreateProgress, onRead
       {fileKind==='actual'&&<Button size="sm" disabled={busy} onClick={()=>{setNewYear(reportYear);setNewKind('actual');setReplaceId(documentId);setPlanId(sourcePlanId??recentPlanId??'');setRebuildMode('new');setRebuildError('');setCreating(true)}}><FilePenLine {...icSm}/>업무계획 불러오기</Button>}
 {fileKind==='actual'&&<Button size="sm" disabled={busy||!listRows.length} onClick={()=>void checkProgressUpdates()}><RotateCcw {...icSm}/>추진현황 업데이트{progressUpdates.updates.length>0?` (${progressUpdates.updates.length})`:''}</Button>}
       <div data-testid="report-source-bar" className="ml-auto flex min-w-0 items-center gap-2 text-xs text-label-2">
-        {fileKind==='plan'&&importAudit&&<Button size="sm" title={`${importAudit.name} · ${importAudit.imported}행 검사`} onClick={()=>setShowImportIssues(true)}>확인·수정 {liveIssues.length}건</Button>}
+        {fileKind==='plan'&&importAudit&&liveIssues.length>0&&<Button size="sm" title={`${importAudit.name} · ${importAudit.imported}행 검사`} onClick={()=>setShowImportIssues(true)}>확인·수정 {liveIssues.length}건</Button>}
         {fileKind==='plan'&&pptTemplate?<FileChip name={pptTemplate.name} disabled={busy} removeLabel="PPT 기준 해제" onRemove={()=>{setPptTemplate(null);setSourceSnapshot(null);resetFilters()}}/>:null}
-        <details className="relative"><summary aria-label="연도·출력 양식" className="flex h-8 cursor-pointer list-none items-center gap-1 rounded-control border border-separator px-2 [&::-webkit-details-marker]:hidden"><Settings2 size={14}/>연도·출력 양식</summary><div className="absolute right-0 top-full z-30 mt-2 w-72 space-y-3 rounded-card border border-separator bg-white p-3 shadow-pop"><label className="flex items-center gap-2 text-xs">연도<input aria-label="작성 연도" type="number" min={2000} max={2100} value={reportYear} onChange={e=>{const n=Number(e.target.value);if(n>=2000&&n<=2100)changeReportYear(n)}} className="h-8 min-w-0 flex-1 rounded-control border border-separator px-2"/></label><div className="border-t border-separator pt-2"><p className="mb-2 truncate text-xs">{template?.name==='OW업무계획.xlsx'?'기본 OW 엑셀 양식':template?.name??'양식 불러오는 중…'}</p><Button size="sm" disabled={busy} onClick={()=>fileRef.current?.click()}><FileSpreadsheet {...icSm}/>출력 양식 변경</Button></div></div></details>
       </div>
-      <input ref={pptRef} type="file" accept=".pptx" className="hidden" onChange={e=>{const f=e.target.files?.[0];if(f)void loadCriteria(f)}}/><input ref={fileRef} type="file" accept=".xlsx" className="hidden" onChange={e=>{const f=e.target.files?.[0];if(f)void loadTemplate(f)}}/>
+      <input ref={pptRef} type="file" accept=".pptx" className="hidden" onChange={e=>{const f=e.target.files?.[0];if(f)void loadCriteria(f)}}/>
     </div>
     {(cacheError||error||linkError)&&<p role="alert" className="rounded-control bg-danger-soft p-2 text-sm text-danger">{error||cacheError||linkError}</p>}
     {unimportedTemplate&&<div role="alert" className="rounded-control border border-warning/30 bg-warning-soft p-3 text-sm"><p>업로드한 엑셀에는 {template?.dataRowCount}행이 있지만 현재 작성본은 {selectedCount}행입니다. 엑셀의 양식만 적용되어 업무 데이터가 아직 불러와지지 않았습니다.</p><div className="mt-2 flex flex-wrap gap-2"><Button size="sm" disabled={busy} onClick={()=>{if(template)void loadData(new File([template.bytes],template.name,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}))}}>엑셀 전체 데이터 불러오기</Button><Button size="sm" variant="ghost" onClick={()=>setTemplateOnlyApproved(true)}>현재 작성본 {selectedCount}행으로 계속</Button></div></div>}

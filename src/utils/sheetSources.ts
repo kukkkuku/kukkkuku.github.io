@@ -620,13 +620,15 @@ export async function replaceSheetTab(
   size: { rows: number; cols: number },
   build: (sheetId: number) => object[],
   lease?: SheetWriteLease,
+  options?: { existingOnly?: boolean },
 ): Promise<{ sheetId: number; created: boolean }> {
-  if(gatewayConfigured()&&!lease)return withSheetWriteSession(spreadsheetId,session=>replaceSheetTab(spreadsheetId,title,size,build,session),[title])
+  if(gatewayConfigured()&&!lease)return withSheetWriteSession(spreadsheetId,session=>replaceSheetTab(spreadsheetId,title,size,build,session,options),[title])
   const meta = await sheetsFetch<{
     sheets: { properties: { sheetId: number; title: string; index?: number; gridProperties?: { rowCount?: number; columnCount?: number } } }[]
   }>(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties(sheetId,title,index,gridProperties)`)
   const hit = meta.sheets.find((x) => x.properties.title === title)
   if (!hit) {
+    if(options?.existingOnly)throw new Error(`「${title}」 탭을 찾을 수 없습니다.`)
     const sheetId = await createSheetTab(spreadsheetId, title, { rows: Math.max(size.rows, 20), cols: size.cols, frozenRows: 0, frozenCols: 0 }, build, lease)
     return { sheetId, created: true }
   }
@@ -651,6 +653,7 @@ export async function replaceSheetTab(
     await sheetsFetch(`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests }) }, true, lease)
     return { sheetId, created: false }
   } catch (e) {
+    if(options?.existingOnly)throw e
     if(e instanceof SheetsGatewayError&&(e.code!=='GOOGLE_API'||e.status!==400))throw e
     // 탭에 표(구글시트 「표」) · 보호 범위 등이 있어 제자리에서 못 바꾸면: 새 탭에 쓰고 옛 탭을 지운 뒤 이름 · 순서를 옮긴다
     console.warn('[replaceSheetTab] 제자리 덮어쓰기 실패, 탭을 새로 만들어 교체', e)
