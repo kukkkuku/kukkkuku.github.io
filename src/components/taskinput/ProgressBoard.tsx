@@ -162,6 +162,8 @@ import ScheduleTable, { CellSwatch, HEAD_DEFAULT, L2_KEY, type ScheduleMode, typ
 import ColorPalette from './ColorPalette'
 import Select from '../ui/Select'
 import Modal from '../ui/Modal'
+import DatePicker from '../DatePicker'
+import { reportSchedulePoint } from '../../utils/reportSchedule'
 import { SHELL_LAYOUT_EVENT } from '../shell/AppShell'
 
 // 보기 기간: 전체 · 상반기 · 하반기 · 분기 · 월
@@ -2211,10 +2213,15 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
     .map(row => [JSON.stringify([row.l1, row.l2, row.l2Tag]), row])).values()] : []
   const taskAnchor = taskGroups.find(row => row.key === taskEntry?.anchor) ?? taskGroups[0]
   const taskNames = taskEntry?.names.split(/\r?\n/).map(name => name.trim()).filter(Boolean) ?? []
-  const planStart = data.weekCols.findIndex(week => week.key === taskEntry?.start)
-  const planEnd = data.weekCols.findIndex(week => week.key === taskEntry?.end)
-  const invalidPlan = planStart >= 0 && planEnd >= 0 && planEnd < planStart
+  const taskYear = data.year ?? now.getFullYear()
+  const planStart = reportSchedulePoint(taskEntry?.start ?? '', taskYear, data.weekCols).index ?? -1
+  const planEnd = reportSchedulePoint(taskEntry?.end ?? '', taskYear, data.weekCols).index ?? -1
+  const outsideYear = !!taskEntry && [taskEntry.start, taskEntry.end].some(date => date && !date.startsWith(`${taskYear}-`))
+  const reversedPlan = !!taskEntry?.start && !!taskEntry.end && taskEntry.end < taskEntry.start
+  const invalidPlan = outsideYear || reversedPlan
   const hasAssigneeField = data.fields.some(field => field.id === 'assignees')
+  const addTaskAction = !readOnly && <Button size="sm" disabled={saving || loading || !ordered.some(row => !deletedSet.has(row.key))} onClick={() => openTaskEntry()}><Plus {...icSm} />과제 추가</Button>
+  const showAddInWaitingColumn = boardView === 'board' && (viewFilter.stage === 'all' || viewFilter.stage === '대기')
   function openTaskEntry(row?: ProgressRow) {
     const anchor = row ? [...ordered].reverse().find(candidate => candidate.l1 === row.l1 && candidate.l2 === row.l2 && candidate.l2Tag === row.l2Tag && !deletedSet.has(candidate.key)) : undefined
     setTaskEntry({anchor: anchor?.key ?? '', names: '', assignees: '', start: '', end: ''})
@@ -3148,16 +3155,19 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
                 <Redo2 {...ic} />
               </IconButton>
             </span>
-            {!readOnly && <Button size="sm" disabled={saving || loading || !ordered.some(row => !deletedSet.has(row.key))} onClick={() => openTaskEntry()}><Plus {...icSm} />과제 추가</Button>}
+            {!showAddInWaitingColumn && addTaskAction}
             {!readOnly && taskEntry && <Modal title="과제 추가" size="sm" onClose={() => setTaskEntry(null)} footer={<><Button onClick={() => setTaskEntry(null)}>취소</Button><Button variant="primary" disabled={!taskAnchor || !taskNames.length || invalidPlan || saving} onClick={submitTasks}>추가{taskNames.length > 1 ? ` (${taskNames.length}건)` : ''}</Button></>}>
               <div className="space-y-3">
                 <label className="block text-sm">구분<Select className="mt-1 w-full" value={taskAnchor?.key ?? ''} onChange={event => setTaskEntry({...taskEntry, anchor: event.target.value})}>{taskGroups.map(row => <option key={row.key} value={row.key}>{row.l1} › {row.l2}</option>)}</Select></label>
                 <label className="block text-sm">과제명<textarea autoFocus rows={4} className="mt-1 w-full rounded-control border border-separator p-2" value={taskEntry.names} placeholder="여러 과제는 한 줄에 하나씩 입력" onChange={event => setTaskEntry({...taskEntry, names: event.target.value})} /></label>
                 {hasAssigneeField && <label className="block text-sm">담당자<input className="mt-1 h-8 w-full rounded-control border border-separator px-2" value={taskEntry.assignees} onChange={event => setTaskEntry({...taskEntry, assignees: event.target.value})} /></label>}
                 <div className="grid grid-cols-2 gap-2">
-                  {(['start','end'] as const).map((key, i) => <label key={key} className="text-sm">{i ? '완료 계획' : '착수 계획'}<Select className="mt-1 w-full" value={taskEntry[key]} onChange={event => setTaskEntry({...taskEntry, [key]: event.target.value})}><option value="">미정</option>{data.weekCols.map(week => <option key={week.key} value={week.key}>{week.month}월 {week.week}주</option>)}</Select></label>)}
+                  {(['start','end'] as const).map((key, i) => {
+                    const label = i ? '완료 계획' : '착수 계획'
+                    return <div key={key}><span className="text-sm">{label}</span><DatePicker portal ariaLabel={label} className="mt-1 w-full" placeholder="미정" initialViewDate={(i && taskEntry.start) || `${taskYear}-01-01`} value={taskEntry[key]} onChange={date => setTaskEntry({...taskEntry, [key]: date})} /></div>
+                  })}
                 </div>
-                {invalidPlan && <p role="alert" className="text-sm text-danger">완료 계획은 착수 계획과 같거나 이후여야 합니다.</p>}
+                {invalidPlan && <p role="alert" className="text-sm text-danger">{outsideYear ? `${taskYear}년 안에서 날짜를 선택해 주세요.` : '완료 계획은 착수 계획과 같거나 이후여야 합니다.'}</p>}
               </div>
             </Modal>}
             {/* 시트 연도는 저장 안 한 변경 · 저장 버튼이 표 위 상태 줄에 있다. 여기는 이 브라우저 연도만 */}
@@ -3221,6 +3231,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
               weekCols={weekCols}
               currentKey={currentKey}
               futureYear={futureYear}
+              addTaskAction={showAddInWaitingColumn ? addTaskAction : undefined}
               statusOptions={data.fields.find((f) => f.id === 'status')?.options}
               onStatus={readOnly || !data.fields.some((f) => f.id === 'status') ? undefined : (row, value) => setField(row, 'status', value)}
               filter={viewFilter}

@@ -3,7 +3,7 @@
 //   단계는 stageOf 한 규칙으로 보드 · 타임라인이 같이 쓴다.
 //   타임라인: 구분(L2)별 간트. 과제마다 두 줄 -- 위 회색 = 계획(회색 칸), 아래 색 = 실적(분홍 칸). 파란 세로 띠 = 이번 주.
 // 계획 · 실적 · 완료는 진척률과 같은 규칙으로 센다(planRange: 회색/분홍 칸, S · F · 완 표시).
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, CornerDownRight } from 'lucide-react'
 import { ic, ListChevronsDownUp, ListChevronsUpDown } from '../ui/icon'
 import type { ScheduleRowView } from './ScheduleTable'
@@ -164,6 +164,7 @@ export function KanbanBoard({
   futureYear,
   statusOptions,
   onStatus,
+  addTaskAction,
   filter = ALL_FILTER,
 }: {
   views: ScheduleRowView[]
@@ -171,6 +172,7 @@ export function KanbanBoard({
   currentKey: string | null
   futureYear: boolean
   statusOptions?: string[]
+  addTaskAction?: ReactNode
   onStatus?: (row: ProgressRow, value: string) => void
   filter?: ViewFilter
 }) {
@@ -213,6 +215,7 @@ export function KanbanBoard({
             <header className="flex items-center gap-2 px-1.5 pb-2 pt-1">
               <span className={`rounded-full px-2 py-0.5 text-[length:calc(13px*var(--ui-fs,1))] font-semibold ${tone}`}>{col}</span>
               <span className="text-[length:calc(13px*var(--ui-fs,1))] tabular-nums text-label-3">{cards.length}</span>
+              {col === '대기' && addTaskAction && <div className="ml-auto shrink-0">{addTaskAction}</div>}
             </header>
             <div className="flex flex-col gap-2">
               {cards.map(({ v, s }) => {
