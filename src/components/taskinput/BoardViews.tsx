@@ -103,9 +103,9 @@ const riskHit = (s: Sched, r: ViewFilter['risk'], weekCols: WeekCols, nowMonth: 
 export const passView = (s: Sched, f: ViewFilter, weekCols: WeekCols, nowMonth: number | undefined) => stageHit(s, f.stage) && riskHit(s, f.risk, weekCols, nowMonth)
 
 // 거르기 줄에 쓸 과제들의 일정(보드 · 타임라인과 같은 규칙) -- 줄은 추진현황 도구 줄(보기 버튼 옆)에 둔다
-export function scheduleListOf(views: ScheduleRowView[], weekCols: WeekCols, currentKey: string | null) {
+export function scheduleListOf(views: ScheduleRowView[], weekCols: WeekCols, currentKey: string | null, futureYear: boolean) {
   const idx = new Map(weekCols.map((w, i) => [w.key, i]))
-  const nowIdx = currentKey ? (idx.get(currentKey) ?? weekCols.length - 1) : weekCols.length - 1
+  const nowIdx = futureYear ? -1 : (currentKey ? (idx.get(currentKey) ?? weekCols.length - 1) : weekCols.length - 1)
   return {
     list: views.filter((v) => !v.deleted && v.vals.name?.trim()).map((v) => scheduleOf(v, weekCols, idx, nowIdx)),
     nowMonth: weekCols[nowIdx]?.month,
@@ -161,6 +161,7 @@ export function KanbanBoard({
   views,
   weekCols,
   currentKey,
+  futureYear,
   statusOptions,
   onStatus,
   filter = ALL_FILTER,
@@ -168,12 +169,13 @@ export function KanbanBoard({
   views: ScheduleRowView[]
   weekCols: WeekCols
   currentKey: string | null
+  futureYear: boolean
   statusOptions?: string[]
   onStatus?: (row: ProgressRow, value: string) => void
   filter?: ViewFilter
 }) {
   const idx = useMemo(() => new Map(weekCols.map((w, i) => [w.key, i])), [weekCols])
-  const nowIdx = currentKey ? (idx.get(currentKey) ?? weekCols.length - 1) : weekCols.length - 1
+  const nowIdx = futureYear ? -1 : (currentKey ? (idx.get(currentKey) ?? weekCols.length - 1) : weekCols.length - 1)
   const list = views.filter((v) => !v.deleted && v.vals.name?.trim())
   const staged = list.map((v) => ({ v, s: scheduleOf(v, weekCols, idx, nowIdx) }))
   // 칸은 단계만: 대기 · 진행중 · 완료는 늘, 보류 · 중단은 시트 선택지에 있거나 쓰인 카드가 있을 때
@@ -276,18 +278,20 @@ export function TimelineView({
   views,
   weekCols,
   currentKey,
+  futureYear,
   filter = ALL_FILTER,
   onFilter,
 }: {
   views: ScheduleRowView[]
   weekCols: WeekCols
   currentKey: string | null
+  futureYear: boolean
   filter?: ViewFilter
   onFilter?: (f: ViewFilter) => void
 }) {
   const idx = useMemo(() => new Map(weekCols.map((w, i) => [w.key, i])), [weekCols])
   const nowIdx = currentKey ? (idx.get(currentKey) ?? -1) : -1
-  const asOf = nowIdx >= 0 ? nowIdx : weekCols.length - 1
+  const asOf = futureYear ? -1 : (nowIdx >= 0 ? nowIdx : weekCols.length - 1)
   const nowMonth = weekCols[asOf]?.month
   // 구분 색(사용자 지정) · 접기
   const [groupColors, setGroupColors] = useState<Record<string, string>>(() => readJson(GROUP_COLORS_KEY, {}))

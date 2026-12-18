@@ -859,6 +859,7 @@ export default function ScheduleTable({
   onRenameGroup,
   onRevertRow,
   onAddRow,
+  onOpenTaskEntry,
   onMoveRow,
   onBg,
   onNote,
@@ -935,6 +936,7 @@ export default function ScheduleTable({
     list: { row: ProgressRow; id: string; value?: string; fmt?: string; bg?: string }[],
     append?: { row: ProgressRow; values: { fields: Record<string, string>; bg: Record<string, string>; fmt: Record<string, string> }[] },
   ) => void // 여러 칸 값 · 서식 · 색(붙여넣기 · 셀 삽입). append = 끝에 새 과제 줄도 같이
+  onOpenTaskEntry?: (row: ProgressRow) => void
   onAddRows?: (
     row: ProgressRow,
     where: 'above' | 'below',
@@ -3544,6 +3546,11 @@ export default function ScheduleTable({
                   {(menu.kind === 'field' || menu.kind === 'row') && (onAddRows || onAddColumns) && (
                     <>
                       {sep}
+                      {menu.kind === 'row' && onOpenTaskEntry && (
+                        <button className={item} onClick={() => { onOpenTaskEntry(menu.row); close() }}>
+                          <Plus {...ic} />행 추가(과제 추가)
+                        </button>
+                      )}
                       {onAddRows && (
                         <>
                           <button

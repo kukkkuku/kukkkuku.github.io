@@ -2179,6 +2179,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
   }
 
   const weekCols = data.weekCols.filter((w) => w.month >= period.start && w.month < period.start + period.months)
+  const futureYear = data.year !== null && data.year > now.getFullYear()
   const currentKey = currentWeekKey(data.weekCols, data.year, now)
   const q = query.trim().toLowerCase()
   // 새 과제는 그 L2의 마지막 줄 바로 아래에 보여 준다(저장하면 시트에서도 그 자리).
@@ -2214,6 +2215,10 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
   const planEnd = data.weekCols.findIndex(week => week.key === taskEntry?.end)
   const invalidPlan = planStart >= 0 && planEnd >= 0 && planEnd < planStart
   const hasAssigneeField = data.fields.some(field => field.id === 'assignees')
+  function openTaskEntry(row?: ProgressRow) {
+    const anchor = row ? [...ordered].reverse().find(candidate => candidate.l1 === row.l1 && candidate.l2 === row.l2 && candidate.l2Tag === row.l2Tag && !deletedSet.has(candidate.key)) : undefined
+    setTaskEntry({anchor: anchor?.key ?? '', names: '', assignees: '', start: '', end: ''})
+  }
   function submitTasks() {
     if (!data || readOnly || saving || !taskEntry || !taskAnchor || !taskNames.length || invalidPlan) return
     const rows = buildNewRows(taskAnchor, 'below', taskNames.length)
@@ -2899,7 +2904,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
           {/* 보드 · 타임라인 거르기(단계 + 지연 · 이번 달 마감): 보기 버튼 바로 옆 */}
           {boardView !== 'table' &&
             (() => {
-              const { list, nowMonth } = scheduleListOf(views, weekCols, currentKey)
+              const { list, nowMonth } = scheduleListOf(views, weekCols, currentKey, futureYear)
               return <ViewFilterBar list={list} value={viewFilter} onChange={setViewFilter} weekCols={weekCols} nowMonth={nowMonth} />
             })()}
           {activeFilters > 0 && (
@@ -3143,7 +3148,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
                 <Redo2 {...ic} />
               </IconButton>
             </span>
-            {!readOnly && <Button size="sm" disabled={saving || loading || !ordered.some(row => !deletedSet.has(row.key))} onClick={() => setTaskEntry({anchor: '', names: '', assignees: '', start: '', end: ''})}><Plus {...icSm} />과제 추가</Button>}
+            {!readOnly && <Button size="sm" disabled={saving || loading || !ordered.some(row => !deletedSet.has(row.key))} onClick={() => openTaskEntry()}><Plus {...icSm} />과제 추가</Button>}
             {!readOnly && taskEntry && <Modal title="과제 추가" size="sm" onClose={() => setTaskEntry(null)} footer={<><Button onClick={() => setTaskEntry(null)}>취소</Button><Button variant="primary" disabled={!taskAnchor || !taskNames.length || invalidPlan || saving} onClick={submitTasks}>추가{taskNames.length > 1 ? ` (${taskNames.length}건)` : ''}</Button></>}>
               <div className="space-y-3">
                 <label className="block text-sm">구분<Select className="mt-1 w-full" value={taskAnchor?.key ?? ''} onChange={event => setTaskEntry({...taskEntry, anchor: event.target.value})}>{taskGroups.map(row => <option key={row.key} value={row.key}>{row.l1} › {row.l2}</option>)}</Select></label>
@@ -3215,6 +3220,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
               views={views}
               weekCols={weekCols}
               currentKey={currentKey}
+              futureYear={futureYear}
               statusOptions={data.fields.find((f) => f.id === 'status')?.options}
               onStatus={readOnly || !data.fields.some((f) => f.id === 'status') ? undefined : (row, value) => setField(row, 'status', value)}
               filter={viewFilter}
@@ -3222,7 +3228,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
             </div>
           ) : boardView === 'timeline' ? (
             <div className="px-6 pb-6 lg:px-8">
-              <TimelineView views={views} weekCols={weekCols} currentKey={currentKey} filter={viewFilter} onFilter={setViewFilter} />
+              <TimelineView views={views} weekCols={weekCols} currentKey={currentKey} futureYear={futureYear} filter={viewFilter} onFilter={setViewFilter} />
             </div>
           ) : (
             <ScheduleTable
@@ -3278,6 +3284,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
                 })
               }
               onAddRow={addRow}
+              onOpenTaskEntry={readOnly || saving ? undefined : openTaskEntry}
               onMoveRow={readOnly ? undefined : moveRow}
               fontSize={fontSize}
               rowPad={rowPad}
