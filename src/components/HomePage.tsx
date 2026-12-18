@@ -1,5 +1,5 @@
 import Select from './ui/Select'
-import { homeProgressProjects, openHomeProgress, progressProjectKey } from '../utils/homeProgress'
+import { homeProgressProjects, openHomeProgress } from '../utils/homeProgress'
 import { readAppYear } from '../utils/appYear'
 // 앱 대문(홈). 로그인하면 먼저 여기서 어디로 갈지 고른다.
 //   과제 입력(연구소 공용): 지금 연도 · 연결된 시트 · 저장 안 한 고침
@@ -49,13 +49,10 @@ export default function HomePage() {
   const { workspaces, selectWorkspace, exitToLanding } = useWorkspaces()
   const { canPerf, canManage } = useGoogleAccount()
   const [projects] = useState(homeProgressProjects)
-  const [selectedProject, setSelectedProject] = useState(() => {
-    const current = loadProgress()
-    return projects.find(([, item]) => item.data.year === readAppYear())?.[0]
-      ?? (current.data ? progressProjectKey({data: current.data, drafts: current.drafts}) : projects[0]?.[0] ?? '')
-  })
+  const [selectedProject, setSelectedProject] = useState(() =>
+    projects.find(([, item]) => item.data.year === readAppYear())?.[0] ?? projects[0]?.[0] ?? '')
   const selected = projects.find(([key]) => key === selectedProject)?.[1]
-  const t = taskSummary(selected)
+  const t = taskSummary(selected ?? { data: null, drafts: { edits: {}, newRows: [] } })
   function openTasks() {
     if (selectedProject) openHomeProgress(selectedProject)
     setTaskMenu('progress')

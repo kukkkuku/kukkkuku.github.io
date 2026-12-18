@@ -1,4 +1,5 @@
 import { loadProgress, loadShelf, saveProgressData, saveDrafts, saveShelf, writeActiveTab, type ShelfItem } from './progressBoard'
+import { readAccessCache, taskTabOf, taskTabsOf } from './accessSheet'
 import { setAppYear } from './appYear'
 
 export const progressProjectKey = (item: ShelfItem) => `${item.data.local ? 'local' : 'sheet'}:${item.data.tabTitle}`
@@ -16,7 +17,9 @@ export function homeProgressProjects() {
     const key = progressProjectKey(item)
     if (!projects.has(key)) projects.set(key, item)
   }
-  return [...projects].sort(([, a], [, b]) => (b.data.year ?? 0) - (a.data.year ?? 0))
+  const access = readAccessCache()
+  const visibleTabs = taskTabsOf(access) ?? [taskTabOf(access) ?? `${new Date().getFullYear()} 추진현황`]
+  return [...projects].filter(([, item]) => item.data.local || visibleTabs.includes(item.data.tabTitle)).sort(([, a], [, b]) => (b.data.year ?? 0) - (a.data.year ?? 0))
 }
 
 export function openHomeProgress(key: string) {

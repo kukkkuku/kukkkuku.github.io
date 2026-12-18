@@ -24,7 +24,7 @@ import { useCanManageSheets } from '../../hooks/useSheetManager'
 import YearSwitcher from './YearSwitcher'
 import { setAppYear, useAppYear } from '../../utils/appYear'
 import SharedSheetPrompt, { writeSheetMeta } from './SharedSheetPrompt'
-import { ACCESS_EVENT, readAccessCache, sharedSheetFor, taskTabsOf } from '../../utils/accessSheet'
+import { ACCESS_EVENT, readAccessCache, sharedSheetFor, taskTabOf, taskTabsOf } from '../../utils/accessSheet'
 import {
   CloudUpload,
   ChartGantt,
@@ -161,6 +161,7 @@ import { KanbanBoard, TimelineView, ALL_FILTER, ViewFilterBar, scheduleListOf, t
 import ScheduleTable, { CellSwatch, HEAD_DEFAULT, L2_KEY, type ScheduleMode, type ScheduleRowView } from './ScheduleTable'
 import ColorPalette from './ColorPalette'
 import Select from '../ui/Select'
+import Modal from '../ui/Modal'
 import { SHELL_LAYOUT_EVENT } from '../shell/AppShell'
 
 // 보기 기간: 전체 · 상반기 · 하반기 · 분기 · 월
@@ -380,6 +381,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
   const [filters, setFilters] = useState<Record<string, string[]>>({})
   const [query, setQuery] = useState('')
   // 추진현황 보기 모양(이 브라우저에 기억)
+  const [taskEntry, setTaskEntry] = useState<{anchor: string; names: string; assignees: string; start: string; end: string} | null>(null)
   const [boardView, setBoardView] = useState<'table' | 'board' | 'timeline'>(() => {
     try {
       const v = localStorage.getItem(boardViewKey())
@@ -1855,6 +1857,10 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
     setHiddenTabs(next)
     writeHiddenTabs(sheetFileId, next)
   }
+  const adminCache = readAccessCache()
+  const firstTab = taskTabOf(adminCache) ?? `${now.getFullYear()} 추진현황`
+  const adminTabs = taskTabsOf(adminCache) ?? [firstTab]
+  const sheetTabs = allSheetTabs.filter(t => adminTabs.includes(t) && !hiddenTabs.includes(t))
   const allYears = [...localTabs, ...allSheetTabs].map((t) => Number(t.match(/(20\d{2})/)?.[1] ?? 0)).filter(Boolean)
   // 보는 연도(앱 공통 · 성과관리 평가 목록과 같이 바뀜)가 다른 연도로 바뀌면 그 해 탭으로 옮긴다
   const appYear = useAppYear()
@@ -1863,7 +1869,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
     if (!data || loading || saving || yearLoading || !shownTab) return
     if (yearOf(shownTab) === appYear) return
     const active = readActiveTab()
-    const group = allSheetTabs.filter((t) => yearOf(t) === appYear)
+    const group = sheetTabs.filter((t) => yearOf(t) === appYear)
     const target = (active && group.includes(active) ? active : [...group].sort((a, b) => a.length - b.length)[0]) ?? localTabs.find((t) => yearOf(t) === appYear)
     if (target) pickYear(target)
     else setMessage(`${appYear}년 추진현황은 아직 없습니다. 지금은 ${yearOf(shownTab)}년을 보고 있습니다.`)
@@ -1871,13 +1877,6 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
   }, [appYear, shownTab, !!data])
   // 연도 메뉴: 연결된(입력하는) 시트 연도 · 연결하기(관리자) · 아래에 연결된 시트
   const connectedTitle = curProject && !curProject.data.local ? curProject.data.tabTitle : (readActiveTab() ?? parkedSheet?.data.tabTitle)
-  const adminTabs = taskTabsOf(readAccessCache()) ?? []
-  const sheetTabs = allSheetTabs.filter((t) => {
-    if (t === connectedTitle || t === data?.tabTitle) return true
-    if (adminTabs.includes(t)) return !hiddenTabs.includes(t)
-    return /^20\d{2}\s+추진현황$/.test(t.trim()) &&
-      !allSheetTabs.some(other => adminTabs.includes(other) && yearOf(other) === yearOf(t))
-  })
   const sheetFileTitle = (curProject && !curProject.data.local ? curProject.data.fileTitle : parkedSheet?.data.fileTitle) ?? null
   const protectedLink = isProtectedSheet(parseSheetUrl(sheetLink)?.spreadsheetId)
   const sheetName = sheetFileTitle ?? (isOperatingSheet(parseSheetUrl(sheetLink)?.spreadsheetId) ? '디자인연구소 실적관리(운영 시트)' : '연결된 시트')
@@ -2206,6 +2205,34 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
     return ordered.slice(a, b + 1)
   }
   const deletedSet = new Set(drafts.deleted ?? [])
+  const taskGroups = taskEntry ? [...new Map(ordered
+    .filter(row => !deletedSet.has(row.key))
+    .map(row => [JSON.stringify([row.l1, row.l2, row.l2Tag]), row])).values()] : []
+  const taskAnchor = taskGroups.find(row => row.key === taskEntry?.anchor) ?? taskGroups[0]
+  const taskNames = taskEntry?.names.split(/\r?\n/).map(name => name.trim()).filter(Boolean) ?? []
+  const planStart = data.weekCols.findIndex(week => week.key === taskEntry?.start)
+  const planEnd = data.weekCols.findIndex(week => week.key === taskEntry?.end)
+  const invalidPlan = planStart >= 0 && planEnd >= 0 && planEnd < planStart
+  const hasAssigneeField = data.fields.some(field => field.id === 'assignees')
+  function submitTasks() {
+    if (!data || readOnly || saving || !taskEntry || !taskAnchor || !taskNames.length || invalidPlan) return
+    const rows = buildNewRows(taskAnchor, 'below', taskNames.length)
+    rows.forEach((row, i) => {
+      row.fields.name = taskNames[i]
+      if (hasAssigneeField && taskEntry.assignees.trim()) row.fields.assignees = taskEntry.assignees.trim()
+      const first = planStart >= 0 ? planStart : planEnd
+      const last = planEnd >= 0 ? planEnd : planStart
+      for (let week = first; week >= 0 && week <= last; week++) {
+        row.cells[data.weekCols[week].key] = { f: 'plan', m: week === planStart ? 'S' : week === planEnd ? 'F' : '' }
+      }
+    })
+    updateDrafts(current => ({ ...current, newRows: [...current.newRows, ...rows] }))
+    setTaskEntry(null)
+    setViewFilter(ALL_FILTER)
+    setQuery('')
+    setFilters({})
+    toast(`과제 ${rows.length}건을 추가했습니다.`, 'info')
+  }
   // 새 열 · 지운 열을 얹은 입력 열
   const eff = effectiveFields(data.fields, data.headerStyle, drafts)
   const fieldIds = eff.fields.map((f) => f.id)
@@ -3116,6 +3143,18 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
                 <Redo2 {...ic} />
               </IconButton>
             </span>
+            {!readOnly && <Button size="sm" disabled={saving || loading || !ordered.some(row => !deletedSet.has(row.key))} onClick={() => setTaskEntry({anchor: '', names: '', assignees: '', start: '', end: ''})}><Plus {...icSm} />과제 추가</Button>}
+            {!readOnly && taskEntry && <Modal title="과제 추가" size="sm" onClose={() => setTaskEntry(null)} footer={<><Button onClick={() => setTaskEntry(null)}>취소</Button><Button variant="primary" disabled={!taskAnchor || !taskNames.length || invalidPlan || saving} onClick={submitTasks}>추가{taskNames.length > 1 ? ` (${taskNames.length}건)` : ''}</Button></>}>
+              <div className="space-y-3">
+                <label className="block text-sm">구분<Select className="mt-1 w-full" value={taskAnchor?.key ?? ''} onChange={event => setTaskEntry({...taskEntry, anchor: event.target.value})}>{taskGroups.map(row => <option key={row.key} value={row.key}>{row.l1} › {row.l2}</option>)}</Select></label>
+                <label className="block text-sm">과제명<textarea autoFocus rows={4} className="mt-1 w-full rounded-control border border-separator p-2" value={taskEntry.names} placeholder="여러 과제는 한 줄에 하나씩 입력" onChange={event => setTaskEntry({...taskEntry, names: event.target.value})} /></label>
+                {hasAssigneeField && <label className="block text-sm">담당자<input className="mt-1 h-8 w-full rounded-control border border-separator px-2" value={taskEntry.assignees} onChange={event => setTaskEntry({...taskEntry, assignees: event.target.value})} /></label>}
+                <div className="grid grid-cols-2 gap-2">
+                  {(['start','end'] as const).map((key, i) => <label key={key} className="text-sm">{i ? '완료 계획' : '착수 계획'}<Select className="mt-1 w-full" value={taskEntry[key]} onChange={event => setTaskEntry({...taskEntry, [key]: event.target.value})}><option value="">미정</option>{data.weekCols.map(week => <option key={week.key} value={week.key}>{week.month}월 {week.week}주</option>)}</Select></label>)}
+                </div>
+                {invalidPlan && <p role="alert" className="text-sm text-danger">완료 계획은 착수 계획과 같거나 이후여야 합니다.</p>}
+              </div>
+            </Modal>}
             {/* 시트 연도는 저장 안 한 변경 · 저장 버튼이 표 위 상태 줄에 있다. 여기는 이 브라우저 연도만 */}
             {editCount > 0 && data.local && (
               <>
