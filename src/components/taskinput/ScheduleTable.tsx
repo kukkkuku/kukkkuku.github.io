@@ -739,11 +739,13 @@ function ResizeHandle({
 // 행·구분 칸에 마우스를 올리면 뜨는 작은 아이콘 버튼
 function RowIcon({
   label,
+  compact = true,
   danger,
   onClick,
   children,
 }: {
   label: string
+  compact?: boolean
   danger?: boolean
   onClick: (e: React.MouseEvent<HTMLButtonElement>) => void
   children: React.ReactNode
@@ -757,7 +759,7 @@ function RowIcon({
       onMouseDown={(e) => e.stopPropagation()}
       title={label}
       aria-label={label}
-      className={`flex h-5 w-5 items-center justify-center rounded text-label-2 hover:bg-black/[0.08] ${danger ? 'hover:text-danger' : 'hover:text-label'}`}
+      className={`flex h-5 ${compact ? 'w-5' : 'gap-1 px-1.5'} items-center justify-center rounded text-label-2 hover:bg-black/[0.08] ${danger ? 'hover:text-danger' : 'hover:text-label'}`}
     >
       {children}
     </button>
@@ -2825,10 +2827,16 @@ export default function ScheduleTable({
                           {g.rows.length > 2 && <span className="mt-1 block text-[0.85em] font-medium text-label-3">{g.rows.length}건</span>}
                           {/* 마우스를 올리면: 아래에 구분 추가 · 구분 삭제(취소). 줄이 적은 구분은 이름 위에 겹쳐 띄운다 */}
                           <span
-                            className={`flex justify-center gap-0.5 opacity-0 transition-opacity group-hover/l2:opacity-100 ${
+                            className={`flex justify-center gap-0.5 opacity-0 transition-opacity group-hover/l2:opacity-100 focus-within:opacity-100 ${
                               g.rows.length <= 2 ? 'absolute right-1 top-1/2 -translate-y-1/2 rounded bg-white/95 px-0.5' : 'mt-1'
                             } ${readOnly ? 'hidden' : ''}`}
                           >
+                            {onOpenTaskEntry && !g.rows.every(row => row.deleted) && (
+                              <RowIcon compact={false} label={`${g.l2} 과제 추가`} onClick={() => onOpenTaskEntry(g.rows[0].row)}>
+                                <Plus size={13} strokeWidth={2} />
+                                <span className="whitespace-nowrap">과제 추가</span>
+                              </RowIcon>
+                            )}
                             {onAddGroup && (
                               <RowIcon
                                 label="아래에 구분(L2) 추가"

@@ -9,6 +9,8 @@ import { readReportTemplate, type ReportTemplate } from './workReportExcel'
 
 export interface ReportDocument {
   importAudit?:ReportImportAudit
+  sourcePlanId?:string
+  sourcePlanUpdatedAt?:string
   id:string; year:number; kind:ReportFileKind; storageBase:string; updatedAt:string
   ppt:PptReportTemplate|null; sourceRows:WorkReportRow[]; edits:ReportEdits; review:ReportReviewEdits; excluded:string[]; templateName:string|null
 }
@@ -53,7 +55,9 @@ export async function readReportDocumentTemplate(id:string):Promise<ReportTempla
 export function actualDocumentFromPlan(plan:ReportDocument):ReportDocument{
   const actual:ReportDocument=JSON.parse(JSON.stringify(plan))
   actual.id=reportDocumentId(plan.year,'actual');actual.kind='actual';actual.updatedAt=new Date().toISOString()
-  actual.storageBase=`work-report-document:v1:${accountScope()}:actual`
+  actual.sourcePlanId=plan.id
+  actual.sourcePlanUpdatedAt=plan.updatedAt
+  actual.storageBase=`work-report-document:v1:${accountScope()}:${actual.id}`
   for(const row of actual.sourceRows){row.actualStart='';row.actualMid='';row.actualEnd=''}
   for(const edit of Object.values(actual.edits)){edit.actualStart='';edit.actualMid='';edit.actualEnd=''}
   for(const patch of Object.values(actual.review.patches))for(const col of [31,32,33])patch[col]=''

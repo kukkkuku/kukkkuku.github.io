@@ -3155,7 +3155,7 @@ export default function ProgressBoard({ view = 'progress' }: { view?: 'progress'
                 <Redo2 {...ic} />
               </IconButton>
             </span>
-            {!showAddInWaitingColumn && addTaskAction}
+            {boardView !== 'table' && !showAddInWaitingColumn && addTaskAction}
             {!readOnly && taskEntry && <Modal title="과제 추가" size="sm" onClose={() => setTaskEntry(null)} footer={<><Button onClick={() => setTaskEntry(null)}>취소</Button><Button variant="primary" disabled={!taskAnchor || !taskNames.length || invalidPlan || saving} onClick={submitTasks}>추가{taskNames.length > 1 ? ` (${taskNames.length}건)` : ''}</Button></>}>
               <div className="space-y-3">
                 <label className="block text-sm">구분<Select className="mt-1 w-full" value={taskAnchor?.key ?? ''} onChange={event => setTaskEntry({...taskEntry, anchor: event.target.value})}>{taskGroups.map(row => <option key={row.key} value={row.key}>{row.l1} › {row.l2}</option>)}</Select></label>
