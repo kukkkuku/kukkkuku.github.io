@@ -1,0 +1,1 @@
+{"name":"promotion-mini","version":"1.0.0","private":true,"type":"module","scripts":{"build":"node build.mjs"},"dependencies":{"xlsx":"0.18.5"},"devDependencies":{"esbuild":"0.21.5"}}

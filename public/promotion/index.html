@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="description" content="승진 시뮬레이션. 팀원의 평가 이력과 가정을 기기에 저장하고 오프라인에서 예상 점수를 계산합니다.">
+<link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon-192.png"><link rel="apple-touch-icon" href="./icon-192.png"><link rel="stylesheet" href="./style.css">
+<title>승진 시뮬레이션</title>
+</head>
+<body>
+<header class="topbar"><a class="brand" href="./" aria-label="승진 시뮬레이션 홈">승진 시뮬레이션</a><div class="top-actions"><button id="excel-open" class="primary">엑셀 불러오기</button><a class="button quiet" href="./promotion-template.xlsx" download="승진시뮬레이션_일괄입력양식.xlsx">양식 다운로드</a><details class="more-menu"><summary aria-label="더보기">⋯</summary><div class="more-items"><button id="install" hidden>앱 설치</button><button id="backup">백업 저장</button><button id="restore">백업 복원</button></div></details><input id="restore-file" type="file" accept=".json,application/json" hidden></div></header>
+<div id="update-bar" hidden>새 버전이 준비되었습니다. <button id="update">업데이트</button></div>
+<div id="storage-error" class="notice" role="alert" hidden></div>
+<main>
+<div class="save-line"><span id="save-state">저장됨</span></div>
+<nav class="people-nav" aria-label="팀원 선택"><div id="people" role="tablist" aria-label="팀원"></div><button id="add-person" class="add-person">＋ 팀원 추가</button></nav>
+<div class="workspace">
+<section class="editor">
+<div class="section-top"><h2>심사 설정</h2><button id="criteria-open" class="text-button">승진 기준 보기</button></div>
+<div class="profile-fields">
+<label>이름<input id="person-name" maxlength="40" autocomplete="off"></label>
+<label>현재 직급<select id="level"></select></label>
+<label>현 직급 시작 연도<input id="since" type="number" min="1970" max="2100" inputmode="numeric" placeholder="선택"></label>
+</div>
+<div class="review-fields">
+<label>심사 연도<input id="review-year" type="number" min="2000" max="2100" inputmode="numeric"></label>
+<label>심사 종류<select id="kind"><option value="regular">4월 정기심사</option><option value="special">9월 특별심사</option></select></label>
+</div>
+<div class="evaluation-head"><h2>평가 등급</h2><div class="segments" role="tablist" aria-label="평가 입력 모드"><button id="sim-mode" role="tab">시뮬레이션 가정</button><button id="actual-mode" role="tab">실제 평가 이력</button></div></div>
+<p class="helper" id="window-label"></p>
+<div class="table-wrap"><table><caption class="sr-only">연도별 업적·역량 등급과 점수</caption><thead><tr><th>연도</th><th>업적 상</th><th>업적 하</th><th>역량 ×2</th><th id="score-head">가중합</th></tr></thead><tbody id="grade-rows"></tbody><tfoot id="grade-total"></tfoot></table></div>
+<div id="actual-years" hidden><label>이력 연도 추가<input id="history-year" type="number" min="1970" max="2100" inputmode="numeric"></label><button id="add-history">추가</button></div>
+<div class="helper" id="mode-note"></div>
+<details class="aux-details"><summary>보조지표 <span id="aux-total"></span></summary><div class="aux-grid" id="aux-inputs"></div></details>
+<div class="editor-footer"><span class="helper">v1.0.0</span><button id="delete-person" class="text-button danger">팀원 삭제</button></div>
+</section>
+<aside class="results" aria-label="시뮬레이션 결과">
+<div class="score-card"><p id="result-title">예상 점수</p><div class="score-value"><strong id="projected-score">0.0</strong><span>점</span></div><div class="score-target">목표 <b id="required-score"></b>점 <span id="next-level"></span></div><div class="meter"><span id="meter-fill"></span></div><p id="score-gap"></p><div class="breakdown" id="breakdown"></div></div>
+<details class="calculation-details"><summary>계산 상세</summary><div class="detail-card"><h2>준비 현황</h2><div id="readiness"></div></div><div class="detail-card"><h2>연도별 반영</h2><div id="year-bars"></div></div><p class="result-note">입력값으로 계산한 예상 점수이며 최종 심사 결과와 다를 수 있습니다.</p></details>
+<details class="install-help"><summary>휴대폰 홈 화면에 추가하기</summary><p>iPhone은 Safari의 공유 메뉴에서 ‘홈 화면에 추가’를, Android는 Chrome의 메뉴에서 ‘앱 설치’를 선택하세요. 한 번 온라인으로 연 뒤 오프라인에서도 사용할 수 있습니다.</p></details>
+</aside>
+</div>
+</main>
+<dialog id="excel-dialog"><div class="dialog-top"><h2>엑셀 불러오기</h2><button id="excel-close" aria-label="닫기">×</button></div><label class="upload-area"><span id="excel-file-label">엑셀 파일 선택</span><small>.xlsx · .xls</small><input id="excel-file" type="file" accept=".xlsx,.xls" hidden></label><div id="import-error" role="alert" hidden></div><div id="import-preview" hidden><p id="import-summary"></p><div class="preview-wrap"><table><thead><tr><th><input id="import-all" type="checkbox" checked aria-label="전체 선택"></th><th>이름</th><th>현재 직급</th><th>평가 이력</th></tr></thead><tbody id="import-rows"></tbody></table></div><label class="import-option"><input id="import-update" type="checkbox">이름이 같은 기존 팀원은 업데이트</label></div><div class="dialog-footer"><a class="button quiet" href="./promotion-template.xlsx" download="승진시뮬레이션_일괄입력양식.xlsx">양식 다운로드</a><button id="import-apply" class="primary" disabled>가져오기</button></div></dialog>
+<dialog id="criteria-dialog"><form method="dialog"><div class="dialog-top"><h2>승진 기준</h2><button aria-label="닫기">✕</button></div></form><p class="helper">변경한 기준은 이 미니 앱에 저장됩니다.</p><div class="table-wrap"><table><thead><tr><th>현재 → 다음</th><th>반영 연수</th><th>목표 점수</th></tr></thead><tbody id="criteria-rows"></tbody></table></div><div class="criteria-note">등급 점수 S 5 · A 4 · B 3 · C 2 · D 1<br>역량 점수는 2배로 반영합니다.</div><div id="weight-info"></div><div class="dialog-footer"><button id="reset-criteria">기본 기준 복원</button><button id="criteria-done" class="primary">확인</button></div></dialog>
+<dialog id="confirm-dialog"><h2>팀원 삭제</h2><p id="delete-message"></p><div class="dialog-footer"><button id="cancel-delete">취소</button><button id="confirm-delete" class="primary">삭제</button></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
